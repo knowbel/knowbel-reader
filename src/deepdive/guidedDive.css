@@ -31,6 +31,7 @@
 .guided-navigation .guided-action { white-space: nowrap; }
 .guided-navigation .guided-summary-toggle[aria-expanded="true"] { color: var(--link); background: var(--link-tint); }
 .guided-navigation .guided-source-toggle { display: none; }
+.guided-navigation .guided-context-done { display: inline-flex; }
 
 .guided-layout {
   position: relative;
@@ -49,6 +50,14 @@
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--border);
+}
+
+.guided-context-hint {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--link-tint);
+  color: var(--text);
+  font-size: 0.84rem;
 }
 
 .guided-overview {
@@ -183,7 +192,6 @@
   color: var(--muted);
   font-size: 0.86rem;
 }
-.guided-context-body p { margin: 0 0 0.25rem; }
 .guided-context-body .guided-action { justify-self: start; color: var(--link); }
 .guided-chooser-actions:has(.guided-context[open]) > .guided-context { order: 1; flex-basis: 100%; }
 .guided-own-question, .guided-context-body textarea {
@@ -213,12 +221,18 @@
 .guided-question.is-expanded > details > summary { padding-right: 7.15rem; }
 .guided-preview { padding: 0.1rem 0.45rem 0.68rem; color: var(--muted); font-size: 0.91rem; }
 .guided-preview > p { margin: 0; }
-.guided-overview-content > .guided-questions > .guided-question > details > .guided-preview > .guided-questions {
+.guided-inline-children {
   margin-top: 0.45rem;
-  padding-left: 0.55rem;
-  border-left: 1px solid var(--border);
+  padding-inline-start: 0.55rem;
+  border-inline-start: 1px solid var(--border);
 }
+.guided-inline-children .guided-inline-children { padding-inline-start: 0.35rem; }
 .guided-preview .guided-preview { padding-inline: 0.15rem; }
+.guided-inline-follow-up { margin-top: 0.2rem; }
+.guided-inline-follow-up:has(.question-composer) { margin-block: 0.55rem; }
+.guided-inline-follow-up h3 { margin: 0; color: var(--muted); font-size: 0.82rem; }
+.guided-inline-follow-up .guided-suggested-follow-up { padding-block: 0.4rem; }
+.guided-inline-follow-up .guided-follow-up-button { margin-inline-start: -0.35rem; }
 .guided-more-questions { margin-top: 0.45rem; color: var(--link); }
 
 .guided-thread { display: flex; min-width: 0; min-height: 0; flex-direction: column; background: var(--bg); }
@@ -243,7 +257,6 @@
 }
 .guided-menu-options button { padding: 0.4rem 0.5rem; white-space: nowrap; }
 .guided-children, .guided-follow-up { align-self: stretch; }
-.guided-children li { border-bottom: 1px solid var(--border-soft); }
 .guided-child {
   display: flex;
   align-items: center;

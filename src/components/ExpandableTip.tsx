@@ -37,6 +37,7 @@ interface ExpandableTipProps {
   onPin: (selectionText: string, pageNumber: number, ghost?: GhostHighlight) => void;
   // Text, or an area selection's image, added to the next question.
   onAddToQuestion: (content: GhostHighlight["content"], position: ScaledPosition) => void;
+  addToQuestionLabel: () => string | undefined;
   addToQuestionTitle: () => string; // read when shown: Ask's, or the open dive's
   glossary: GlossaryTipBindings;
 }
@@ -48,6 +49,7 @@ export default function ExpandableTip({
   onDiveDeeper,
   onPin,
   onAddToQuestion,
+  addToQuestionLabel,
   addToQuestionTitle,
   glossary,
 }: ExpandableTipProps) {
@@ -109,6 +111,10 @@ export default function ExpandableTip({
     const selection = getCurrentSelection();
     if (!selection || (!selection.content.text && !selection.content.image)) return;
     onAddToQuestion(selection.content, selection.position);
+    if (addToQuestionLabel()) {
+      window.getSelection()?.removeAllRanges();
+      setTip(null);
+    }
   };
 
   const handleAddToGlossary = () => {
@@ -154,6 +160,7 @@ export default function ExpandableTip({
         onPin={hasTextSelection ? handlePin : undefined}
         onAddToGlossary={hasTextSelection ? handleAddToGlossary : undefined}
         onAddToQuestion={handleAddToQuestion}
+        addToQuestionLabel={addToQuestionLabel()}
         addToQuestionTitle={addToQuestionTitle()}
         glossaryDisabledReason={
           isGlossaryCandidate(selectionText) ? undefined : `Select a single term (up to ${MAX_TERM_WORDS} words)`

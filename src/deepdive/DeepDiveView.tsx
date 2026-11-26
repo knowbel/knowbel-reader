@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { FileText } from "lucide-react";
 import type { DiveHighlight, DiveHighlightPlacement, DivePanel, DiveJobState, DiveTurnRequest, SummaryJobState } from "./types";
 import type { Attachment } from "../grounding/attachments";
@@ -9,6 +9,11 @@ import DiveMap from "./DiveMap";
 import TreeSummaryPanel from "./TreeSummaryPanel";
 import GuidedDiveView from "./GuidedDiveView";
 import { guidedRoot, type GuidedQuestionRequest } from "./guided";
+
+export interface SourceAttachmentTarget {
+  panelId: string;
+  onAttached?: () => void;
+}
 
 export interface DeepDiveViewProps {
   panels: DivePanel[];
@@ -27,6 +32,8 @@ export interface DeepDiveViewProps {
   rootSlotRef: RefObject<HTMLDivElement>;
   onSendMessage: DivePanelPaneProps["onSendMessage"];
   onCreateGuidedQuestion: (request: GuidedQuestionRequest) => string | undefined;
+  sourceAttachmentTarget: MutableRefObject<SourceAttachmentTarget | null>;
+  onSelectSourceText: () => void;
   onNestedDive: (request: { parentId: string; selection: string; contextText: string } & DiveHighlightPlacement) => void;
   onSuggestedDive: DivePanelPaneProps["onSuggestedDive"];
   onSummarizeTree: (rootId: string) => Promise<void>;

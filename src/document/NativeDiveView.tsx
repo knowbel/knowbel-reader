@@ -1,5 +1,5 @@
-import { useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
-import DeepDiveView from "../deepdive/DeepDiveView";
+import { useMemo, useRef, useSyncExternalStore, type MutableRefObject, type RefObject } from "react";
+import DeepDiveView, { type SourceAttachmentTarget } from "../deepdive/DeepDiveView";
 import type { DivePanelPaneProps, SendOptions } from "../deepdive/DivePanelPane";
 import { newThread, type AskContext } from "../ask/job";
 import { useAskThreads, type AskStore } from "../ask/store";
@@ -17,10 +17,12 @@ import { openingMessage } from "../deepdive/prompts";
 import { createGuidedQuestion, type GuidedQuestionRequest } from "../deepdive/guided";
 import { nativeDivePanels, nativeSummaryStore, sendNativeDive } from "./nativeDives";
 
-export default function NativeDiveView({ store, engine, notebook, getContext, controllers, focusId, turnRequest, onFocus, onReturn, rootSlotRef, onJumpToSource, onJob, highlightFocusId }: {
+export default function NativeDiveView({ store, engine, notebook, getContext, controllers, focusId, turnRequest, onFocus, onReturn, rootSlotRef, onJumpToSource, onJob, highlightFocusId, sourceAttachmentTarget, onSelectSourceText }: {
   store: AskStore; engine: DocumentEngine; notebook: NotebookStore; getContext: () => AskContext; controllers: Map<string, AbortController>;
   focusId: string; onFocus: (id: string | null) => void; onReturn: DivePanelPaneProps["onReturnToPassage"]; rootSlotRef: RefObject<HTMLDivElement>;
   turnRequest?: DiveTurnRequest;
+  sourceAttachmentTarget: MutableRefObject<SourceAttachmentTarget | null>;
+  onSelectSourceText: () => void;
   onJumpToSource: (ref: ResolvedRef) => void; onJob: (job: Promise<void>) => void; highlightFocusId: string | null;
 }) {
   const threads = useAskThreads(store);
@@ -84,7 +86,8 @@ export default function NativeDiveView({ store, engine, notebook, getContext, co
   return <DeepDiveView panels={panels} jobs={jobs} summaryJobs={summaryJobs} onCancel={(id) => controllers.get(id)?.abort()}
     onCancelSummary={(id) => controllers.get(`summary:${id}`)?.abort()} onReturnToPassage={onReturn} scrollPositions={scrollPositions.current}
     diveHighlights={highlights} scrolledToDiveHighlightId={highlightFocusId} focusId={focusId} turnRequest={turnRequest} rootLabel={engine.document.title} onFocusChange={onFocus}
-    rootSlotRef={rootSlotRef} onSendMessage={send} onCreateGuidedQuestion={createQuestion} onNestedDive={({ parentId, selection, contextText, ...placement }) => { nested(parentId, selection, contextText, placement); }}
+    rootSlotRef={rootSlotRef} onSendMessage={send} onCreateGuidedQuestion={createQuestion} sourceAttachmentTarget={sourceAttachmentTarget} onSelectSourceText={onSelectSourceText}
+    onNestedDive={({ parentId, selection, contextText, ...placement }) => { nested(parentId, selection, contextText, placement); }}
     onSuggestedDive={({ parentId, turnIndex, suggestion }) => { const turn = store.get(parentId)?.turns[turnIndex]; nested(parentId, suggestion.text, turn?.content ?? "", { turnIndex }); }}
     onSummarizeTree={summarize} pageLabel={(unit) => engine.labelForUnit(unit)} onJumpToSource={onJumpToSource} attachments={attachments}
     onAddToQuestion={(id, kind, text) => { const attachment = makeAttachment(kind, text); if (attachment) setAttachments(id, addAttachment(attachments[id] ?? [], attachment)); }}

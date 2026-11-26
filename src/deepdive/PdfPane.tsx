@@ -85,6 +85,7 @@ export interface PdfPaneProps {
   // Text or an area (fresh selection or existing highlight) added to the
   // next question.
   onAddToQuestion: (content: GhostHighlight["content"], position: ScaledPosition) => void;
+  addToQuestionLabel: () => string | undefined;
   addToQuestionTitle: () => string;
   glossary: GlossaryTipBindings;
   // Cross-references ("Eq. (3.2)", "Theorem 4.1", "[12]"): previews and jumps.
@@ -130,6 +131,7 @@ export default function PdfPane({
   onDiveIntoExisting,
   onPin,
   onAddToQuestion,
+  addToQuestionLabel,
   addToQuestionTitle,
   glossary,
   xref,
@@ -381,6 +383,7 @@ export default function PdfPane({
                         onPin(selection, contextText, { position: pageNumber, pdf: ghost ? { ...ghost, id: crypto.randomUUID() } : undefined });
                       }}
                       onAddToQuestion={onAddToQuestion}
+                      addToQuestionLabel={addToQuestionLabel}
                       addToQuestionTitle={addToQuestionTitle}
                       glossary={glossary}
                     />
@@ -405,6 +408,7 @@ export default function PdfPane({
                     onDiveIntoExisting({ highlightId, content, contextText });
                   }}
                   onAddToQuestion={onAddToQuestion}
+                  addToQuestionLabel={addToQuestionLabel}
                   addToQuestionTitle={addToQuestionTitle}
                 />
               </PdfHighlighter>

@@ -16,14 +16,32 @@ export function useReaderPersistence(options: { flush: () => Promise<unknown>; c
     const hidden = () => { if (document.visibilityState === "hidden") checkpoint(); };
     const pageHide = () => { latest.current.cancel(); checkpoint(); };
     document.addEventListener("visibilitychange", hidden); window.addEventListener("pagehide", pageHide);
-    let disposed = false, allowClose = false;
+    let disposed = false, closing = false;
     let unlisten: (() => void) | undefined;
     if ("__TAURI_INTERNALS__" in window) void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
       const current = getCurrentWindow();
-      const remove = await current.onCloseRequested((event) => {
-        if (allowClose) return;
-        event.preventDefault(); latest.current.cancel(); latest.current.checkpoint();
-        void latest.current.flush().then(() => { allowClose = true; return current.close(); }).catch(() => showNotice("Your latest changes couldn’t be saved. Keep the document open and retry."));
+      const remove = await current.onCloseRequested(async (event) => {
+        event.preventDefault();
+        if (closing) return;
+        closing = true;
+
+        try {
+          latest.current.cancel();
+          latest.current.checkpoint();
+          await latest.current.flush();
+        } catch {
+          closing = false;
+          showNotice("Your latest changes couldn’t be saved. Keep the document open and retry.");
+          return;
+        }
+
+        // Persistence is complete. Destroying the window avoids a second close request.
+        try {
+          await current.destroy();
+        } catch {
+          closing = false;
+          showNotice("Knowbel couldn’t close the window. Try closing it again.");
+        }
       });
       if (disposed) remove(); else unlisten = remove;
     }).catch(() => {});

@@ -44,7 +44,7 @@ try {
     await new Promise((resolveWait) => setTimeout(resolveWait, 200));
   }
   if (result !== "PASS") throw new Error(result ?? "File-open smoke check timed out");
-  console.log("PASS: macOS cold/warm opens, Unicode paths, active notebook saves, deduplication, batch failure recovery, and PDF rendering.");
+  console.log("PASS: macOS cold/warm opens, Unicode paths, active notebook saves, deduplication, batch failure recovery, PDF rendering, and saving on window close.");
 } finally {
   // Kill only a leftover process from this temporary executable, then remove
   // its LaunchServices entry so no fixture app remains in Open With menus.

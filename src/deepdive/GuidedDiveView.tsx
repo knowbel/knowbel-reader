@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowLeft, BookOpen, ChevronRight, Ellipsis, FileText, PanelRightOpen, Paperclip } from "lucide-react";
 import MathRun from "../document/MathRun";
 import AnswerMarkdown from "../grounding/AnswerMarkdown";
@@ -16,7 +16,7 @@ import { splitDiagram } from "./diagram";
 import { DISCOVER_QUESTIONS, guideDiscovery, guidedShortAnswer, questionAnswer, readGuideOrientation, SIMPLIFY_ANSWER, type GuidedQuestionRequest } from "./guided";
 import { treeAnswerCount } from "./summary";
 import { childrenOf, panelById } from "./tree";
-import type { DiveHighlight, DiveHighlightPlacement, DiveJobState, DivePanel, DiveTurnRequest } from "./types";
+import type { DiveHighlight, DiveHighlightPlacement, DivePanel, DiveTurnRequest } from "./types";
 import "./guidedDive.css";
 
 type GuidedViewProps = DeepDiveViewProps & {
@@ -26,16 +26,22 @@ type GuidedViewProps = DeepDiveViewProps & {
   treeSummary: boolean;
 };
 type CreateQuestion = GuidedViewProps["onCreateGuidedQuestion"];
+type OpenQuestion = (id: string, opener?: HTMLButtonElement) => void;
+type QuestionListView = "overview" | "thread";
+type SelectSource = (panelId: string, trigger: HTMLButtonElement) => void;
+type ContextSelection = { panelId: string; focusId: string; trigger: HTMLButtonElement };
 
 export default function GuidedDiveView({
-  guide, focusId, turnRequest, panels, jobs, paneProps, scrollPositions, rootSlotRef, onFocusChange,
-  onCreateGuidedQuestion, onJumpToSource, onReturnToPassage, diagrams,
+  guide, focusId, turnRequest, panels, paneProps, scrollPositions, rootSlotRef, onFocusChange,
+  onCreateGuidedQuestion, onJumpToSource, onReturnToPassage, sourceAttachmentTarget, onSelectSourceText, diagrams,
   treeSummary, summaryJobs, onSummarizeTree, onCancelSummary, pageLabel,
 }: GuidedViewProps) {
   const focused = focusId === guide.id ? null : panelById(panels, focusId);
   const focusedId = focused?.id;
   const [sourceVisible, setSourceVisible] = useState(false);
   const [summaryOpenFor, setSummaryOpenFor] = useState<string | null>(null);
+  const [contextSelection, setContextSelection] = useState<ContextSelection | null>(null);
+  const [inlineComposer, setInlineComposer] = useState<{ id: string; focusId: string; view: QuestionListView } | null>(null);
   const [originalAnswers, setOriginalAnswers] = useState<Record<string, boolean>>({});
   const selectOriginal = useCallback((id: string, original: boolean) => {
     setOriginalAnswers((answers) => Boolean(answers[id]) === original ? answers : { ...answers, [id]: original });
@@ -44,15 +50,45 @@ export default function GuidedDiveView({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sourceToggle = useRef<HTMLButtonElement>(null);
   const summaryToggle = useRef<HTMLButtonElement>(null);
+  const contextHint = useRef<HTMLParagraphElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const overviewKey = "questions:" + guide.id;
   const overview = paneProps(guide.id);
+  const pickingContext = contextSelection?.focusId === focusId ? contextSelection : null;
+  const activeInline = inlineComposer?.focusId === focusId ? inlineComposer : null;
+  const attachmentPanelId = pickingContext?.panelId ?? activeInline?.id;
+  const clearInlineComposer = useCallback((id: string) => {
+    if (activeInline?.id === id) setInlineComposer((current) => current === activeInline ? null : current);
+  }, [activeInline]);
   const summaryJob = summaryJobs[guide.id];
   const canSummarize = treeSummary && (guide.summary || summaryJob || treeAnswerCount(panels, guide.id) > 0);
   const summaryOpen = summaryOpenFor === guide.id;
   const closeSummary = () => {
     setSummaryOpenFor(null);
     summaryToggle.current?.focus({ preventScroll: true });
+  };
+  const finishSourceSelection = useCallback((selection: ContextSelection) => {
+    setContextSelection(null);
+    setSourceVisible(false);
+    requestAnimationFrame(() => selection.trigger.focus({ preventScroll: true }));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!attachmentPanelId) return;
+    const target = { panelId: attachmentPanelId, onAttached: pickingContext ? () => {
+      if (sourceAttachmentTarget.current === target) finishSourceSelection(pickingContext);
+    } : undefined };
+    sourceAttachmentTarget.current = target;
+    return () => { if (sourceAttachmentTarget.current === target) sourceAttachmentTarget.current = null; };
+  }, [pickingContext, attachmentPanelId, sourceAttachmentTarget, finishSourceSelection]);
+
+  useLayoutEffect(() => {
+    if (pickingContext) contextHint.current?.focus({ preventScroll: true });
+  }, [pickingContext]);
+
+  const selectSource: SelectSource = (panelId, trigger) => {
+    onSelectSourceText();
+    setContextSelection({ panelId, focusId, trigger });
   };
   const revealSource = (navigate: () => void) => {
     setSourceVisible(true);
@@ -76,14 +112,21 @@ export default function GuidedDiveView({
   }, [focusedId, overviewKey, scrollPositions]);
 
   const open = (id: string, opener?: HTMLButtonElement) => {
-    if (opener) {
+    if (opener && overviewRef.current?.contains(opener)) {
       openerRef.current = opener;
-      const top = overviewRef.current?.scrollTop;
-      if (top !== undefined) scrollPositions.set(overviewKey, top);
+      scrollPositions.set(overviewKey, overviewRef.current.scrollTop);
     }
+    setInlineComposer(null);
+    setContextSelection(null);
     setSourceVisible(false);
     onFocusChange(id);
   };
+  const questionList = (view: QuestionListView): GuidedQuestionListProps => ({
+    paneProps, originalAnswers, open, onCreate: onCreateGuidedQuestion, onJump: jump, selectSource,
+    inlineComposerId: activeInline?.view === view ? activeInline.id : null,
+    setInlineComposerId: (id) => setInlineComposer(id ? { id, focusId, view } : null),
+    clearInlineComposer,
+  });
 
   return (
     <div className="deep-dive-view guided-dive">
@@ -100,22 +143,25 @@ export default function GuidedDiveView({
               <FileText size={15} aria-hidden /> {guide.summary ? "View dive summary" : "Summarize dive"}
             </button>
           ) : null}
-          <button type="button" ref={sourceToggle} className="guided-action guided-source-toggle" aria-pressed={sourceVisible} onClick={() => {
+          <button type="button" ref={sourceToggle} className={"guided-action guided-source-toggle" + (pickingContext ? " guided-context-done" : "")} aria-pressed={pickingContext ? undefined : sourceVisible} onClick={() => {
             setSummaryOpenFor(null);
-            if (!sourceVisible && focused && showOriginal) showOriginal();
+            if (pickingContext) finishSourceSelection(pickingContext);
+            else if (!sourceVisible && focused && showOriginal) showOriginal();
             else setSourceVisible(!sourceVisible);
           }}>
-            {sourceVisible ? (focused ? "Back to thread" : "Back to questions") : focused && showOriginal ? "Original passage" : "Source"}
+            {pickingContext ? "Done selecting" : sourceVisible ? (focused ? "Back to thread" : "Back to questions") : focused && showOriginal ? "Original passage" : "Source"}
           </button>
         </div>
       </nav>
-      <div className={"guided-layout" + (focused ? " has-thread" : "") + (sourceVisible ? " showing-source" : "")}>
-        <div className="guided-document"><div className="pdf-pane-slot" ref={rootSlotRef} /></div>
+      <div className={"guided-layout" + (focused ? " has-thread" : "") + (sourceVisible || pickingContext ? " showing-source" : "")}>
+        <div className="guided-document">
+          {pickingContext ? <p className="guided-context-hint" ref={contextHint} tabIndex={-1}>Select text in the document, then choose <strong>Add context</strong> in the selection toolbar.</p> : null}
+          <div className="pdf-pane-slot" ref={rootSlotRef} />
+        </div>
         <section className="guided-overview" aria-label="Questions about the selection" ref={overviewRef} onScroll={(event) => {
           if (event.currentTarget.clientHeight) scrollPositions.set(overviewKey, event.currentTarget.scrollTop);
         }}>
-          <GuidedOverview key={guide.id} {...overview} originalAnswers={originalAnswers} jobs={jobs}
-            open={open} onCreate={onCreateGuidedQuestion} onJumpToSource={jump} onShowOriginal={showOriginal} />
+          <GuidedOverview key={guide.id} {...overview} onJumpToSource={jump} onShowOriginal={showOriginal} questionList={questionList("overview")} />
         </section>
         {focused ? (
           <section className="guided-thread" aria-label="Question thread">
@@ -131,8 +177,9 @@ export default function GuidedDiveView({
               </button> : null}
             </nav>
             <h2 ref={headingRef} tabIndex={-1}><InlineDiveMath text={focused.selection || focused.label} /></h2>
-            <GuidedThread key={focused.id} {...paneProps(focused.id)} open={open} onCreate={onCreateGuidedQuestion}
+            <GuidedThread key={focused.id} {...paneProps(focused.id)} questionList={questionList("thread")}
               showOriginal={Boolean(originalAnswers[focused.id])} selectOriginal={selectOriginal}
+              onComposeInThread={() => setInlineComposer(null)}
               onJumpToSource={jump} diagrams={diagrams} turnRequest={turnRequest?.panelId === focused.id ? turnRequest : undefined} />
           </section>
         ) : null}
@@ -146,7 +193,7 @@ export default function GuidedDiveView({
   );
 }
 
-function ContextPicker({ onAdd }: { onAdd: (text: string) => void }) {
+function ContextPicker({ onAdd, onSelectSource }: { onAdd: (text: string) => void; onSelectSource: (trigger: HTMLButtonElement) => void }) {
   const id = useId();
   const [text, setText] = useState("");
   const details = useRef<HTMLDetailsElement>(null);
@@ -154,7 +201,7 @@ function ContextPicker({ onAdd }: { onAdd: (text: string) => void }) {
     <details className="guided-context" ref={details}>
       <summary className="guided-action"><Paperclip size={14} aria-hidden /> Add context</summary>
       <div className="guided-context-body">
-        <p>Select text or a region in the document and choose <strong>Add to question</strong>, or add background here.</p>
+        <button type="button" className="guided-action" onClick={(event) => onSelectSource(event.currentTarget)}>Select text from document</button>
         <label htmlFor={id}>Background for this question</label>
         <textarea id={id} value={text} rows={2} onChange={(event) => setText(event.target.value)} maxLength={3000} />
         <button type="button" className="guided-action" disabled={!text.trim()} onClick={() => {
@@ -170,24 +217,126 @@ function ContextPicker({ onAdd }: { onAdd: (text: string) => void }) {
   );
 }
 
-function QuestionRow({ question, panels, highlights, originalAnswers, open, pageLabel, onJump, jobs, initiallyOpen = false }: {
-  question: DivePanel;
-  panels: DivePanel[];
-  highlights: DiveHighlight[];
-  originalAnswers: Record<string, boolean>;
-  open: (id: string, opener?: HTMLButtonElement) => void;
-  pageLabel: DivePanelPaneProps["pageLabel"];
-  onJump: DivePanelPaneProps["onJumpToSource"];
-  jobs: Record<string, DiveJobState>;
-  initiallyOpen?: boolean;
+type FollowUpPane = Pick<DivePanelPaneProps, "panel" | "job" | "attachments" | "pageLabel" | "onAddToQuestion" | "onRemoveAttachment" | "onClearAttachments">;
+type FollowUpOptions = Partial<Pick<GuidedQuestionRequest, "answerTurnIndex" | "attachments" | "diagram">>;
+
+function useFollowUp(pane: FollowUpPane, answerTurnIndex: number, onCreate: CreateQuestion) {
+  const notebook = useNotebook();
+  const [draft, setDraft] = useReaderDraft(notebook?.store.drafts, "dive:" + pane.panel.id);
+  const follow = (question: string, options: FollowUpOptions = {}) => {
+    const id = onCreate({ parentId: pane.panel.id, question, answerTurnIndex, attachments: pane.attachments, ...options });
+    if (!id) return;
+    if (!options.diagram) {
+      pane.onClearAttachments();
+      setDraft("");
+    }
+    return id;
+  };
+  return { draft, setDraft, follow };
+}
+
+function FollowUpControls({ pane, turnIndex, followUps, editor, composing, onAsked, onCompose, onClose, onFocus, selectSource, composerRef, triggerRef }: {
+  pane: FollowUpPane;
+  turnIndex: number;
+  followUps: DivePanel[];
+  editor: ReturnType<typeof useFollowUp>;
+  composing: boolean;
+  onAsked: (id: string) => void;
+  onCompose: () => void;
+  onClose?: () => void;
+  onFocus?: () => void;
+  selectSource: SelectSource;
+  composerRef: RefObject<HTMLTextAreaElement>;
+  triggerRef?: RefObject<HTMLButtonElement>;
 }) {
+  const { panel, job, attachments, pageLabel, onAddToQuestion, onRemoveAttachment } = pane;
+  const { draft, setDraft, follow } = editor;
+  const ask = (text: string) => {
+    const id = follow(text);
+    if (id) onAsked(id);
+  };
+  const answer = panel.turns[turnIndex];
+  if (!answer) return null;
+  const inline = Boolean(onClose);
+  const editorOpen = composing || (!inline && Boolean(attachments.length || draft));
+  const canSuggest = (!inline || editorOpen) && !job && !draft.trim() && !answer.content.trimStart().startsWith("[not-covered]");
+  const suggestions = canSuggest ? (answer.suggestions ?? []).filter((item) => item.kind === "ask" &&
+    !followUps.some((question) => question.selection.trim().toLowerCase() === item.text.toLowerCase())) : [];
+  return <>
+    {suggestions.length ? <div className="guided-follow-up">
+      <h3>Suggested follow-ups</h3>
+      <ul className="guided-questions">{suggestions.map(({ text }) => <li key={text}>
+        <button type="button" className="guided-child guided-suggested-follow-up" onClick={() => ask(text)}>
+          <InlineDiveMath text={text} /><ChevronRight size={16} aria-hidden />
+        </button>
+      </li>)}</ul>
+    </div> : null}
+    {editorOpen ? <div className="guided-follow-up" onFocus={onFocus}>
+      <QuestionComposer value={draft} onChange={setDraft} onSubmit={() => ask(draft.trim())} placeholder="Ask a follow-up…"
+        submitLabel="Ask" busyLabel="Asking…" attachments={attachments} pageLabel={pageLabel}
+        onRemoveAttachment={onRemoveAttachment} textareaRef={composerRef} />
+      <div className="guided-actions">
+        <ContextPicker onAdd={(text) => onAddToQuestion("context", text)} onSelectSource={(trigger) => selectSource(panel.id, trigger)} />
+        {onClose ? <button type="button" className="guided-action" onClick={onClose}>Close</button> : null}
+      </div>
+    </div> : <button type="button" ref={triggerRef} className="guided-action guided-follow-up-button" onClick={onCompose}>Ask a follow-up</button>}
+  </>;
+}
+
+interface GuidedQuestionListProps {
+  paneProps: GuidedViewProps["paneProps"];
+  originalAnswers: Record<string, boolean>;
+  open: OpenQuestion;
+  onCreate: CreateQuestion;
+  onJump: DivePanelPaneProps["onJumpToSource"];
+  inlineComposerId: string | null;
+  setInlineComposerId: (id: string | null) => void;
+  clearInlineComposer: (id: string) => void;
+  selectSource: SelectSource;
+}
+
+function FollowUpQuestions({ questions, questionList, newQuestionId, nested = false }: {
+  questions: DivePanel[];
+  questionList: GuidedQuestionListProps;
+  newQuestionId?: string;
+  nested?: boolean;
+}) {
+  const newQuestionSummary = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (newQuestionId) newQuestionSummary.current?.focus();
+  }, [newQuestionId]);
+
+  return <ul className={"guided-questions" + (nested ? " guided-inline-children" : "")}>
+    {questions.map((question) => <QuestionRow key={question.id} question={question} questionList={questionList}
+      initiallyOpen={question.id === newQuestionId} summaryRef={question.id === newQuestionId ? newQuestionSummary : undefined} />)}
+  </ul>;
+}
+
+function QuestionRow({ question, questionList, initiallyOpen = false, summaryRef }: {
+  question: DivePanel;
+  questionList: GuidedQuestionListProps;
+  initiallyOpen?: boolean;
+  summaryRef?: RefObject<HTMLElement>;
+}) {
+  const { paneProps, originalAnswers, open, onCreate, onJump, inlineComposerId, setInlineComposerId, clearInlineComposer, selectSource } = questionList;
+  const pane = paneProps(question.id);
+  const { allPanels, diveHighlights, job, pageLabel } = pane;
   const [expanded, setExpanded] = useState(initiallyOpen);
+  const [newChildId, setNewChildId] = useState<string>();
   const threadButton = useRef<HTMLButtonElement>(null);
+  const followUpButton = useRef<HTMLButtonElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const { original, simpler } = questionAnswer(question);
   const turnIndex = simpler >= 0 && !originalAnswers[question.id] ? simpler : original;
   const answer = question.turns[turnIndex];
-  const children = childrenOf(panels, question.id);
-  const job = jobs[question.id];
+  const children = childrenOf(allPanels, question.id);
+  const composing = expanded && inlineComposerId === question.id;
+  const editor = useFollowUp(pane, turnIndex, onCreate);
+
+  useLayoutEffect(() => {
+    if (composing) return () => clearInlineComposer(question.id);
+  }, [composing, clearInlineComposer, question.id]);
+
   const shortAnswer = answer ? guidedShortAnswer(answer) : job?.shortAnswerEnd !== undefined
     ? guidedShortAnswer({ content: job.text, shortAnswerEnd: job.shortAnswerEnd })
     : "";
@@ -197,19 +346,25 @@ function QuestionRow({ question, panels, highlights, originalAnswers, open, page
         title="Open thread" aria-label={"Open thread: " + question.selection}
         onClick={(event) => open(question.id, event.currentTarget)}><PanelRightOpen size={16} aria-hidden /><span>Open thread</span></button>
       <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
-        <summary><InlineDiveMath text={question.selection || question.label} /></summary>
+        <summary ref={summaryRef}><InlineDiveMath text={question.selection || question.label} /></summary>
         {expanded ? <div className="guided-preview">
           {shortAnswer ? (
             <InlineDiveAnswer content={shortAnswer} sources={answer ? answer.sources : job?.sources} turnIndex={answer ? turnIndex : question.turns.length}
-              highlights={highlights.filter((mark) => mark.panelId === question.id)}
+              highlights={diveHighlights.filter((mark) => mark.panelId === question.id)}
               pageLabel={pageLabel} onJumpToSource={onJump} onOpenDive={(id) => open(id, threadButton.current ?? undefined)} />
           ) : <p role={job ? "status" : undefined}>{answer ? "The full answer is in the thread." : job ? "Preparing answer…" : "Open the thread to continue this question."}</p>}
-          {children.length ? (
-            <ul className="guided-questions">
-              {children.map((child) => <QuestionRow key={child.id} question={child} panels={panels} highlights={highlights}
-                originalAnswers={originalAnswers} open={open} pageLabel={pageLabel} onJump={onJump} jobs={jobs} />)}
-            </ul>
-          ) : null}
+          {answer ? <div className="guided-inline-follow-up">
+            <FollowUpControls pane={pane} turnIndex={turnIndex} followUps={children} editor={editor} composing={composing} selectSource={selectSource}
+              onAsked={(id) => { setInlineComposerId(null); setNewChildId(id); }}
+              composerRef={composerRef} triggerRef={followUpButton} onCompose={() => {
+                setInlineComposerId(question.id);
+                requestAnimationFrame(() => composerRef.current?.focus());
+              }} onClose={() => {
+                setInlineComposerId(null);
+                requestAnimationFrame(() => followUpButton.current?.focus());
+              }} />
+          </div> : null}
+          {children.length ? <FollowUpQuestions questions={children} questionList={questionList} newQuestionId={newChildId} nested /> : null}
         </div> : null}
       </details>
     </li>
@@ -217,11 +372,8 @@ function QuestionRow({ question, panels, highlights, originalAnswers, open, page
 }
 
 function GuidedOverview({ panel, allPanels, job, attachments, onAddToQuestion, onClearAttachments, onRemoveAttachment,
-  onCancel, onSendMessage, pageLabel, onJumpToSource, onShowOriginal, open, onCreate, jobs, diveHighlights, originalAnswers }: DivePanelPaneProps & {
-  open: (id: string, opener?: HTMLButtonElement) => void;
-  onCreate: CreateQuestion;
-  jobs: Record<string, DiveJobState>;
-  originalAnswers: Record<string, boolean>;
+  onCancel, onSendMessage, pageLabel, onJumpToSource, onShowOriginal, questionList }: DivePanelPaneProps & {
+  questionList: GuidedQuestionListProps;
   onShowOriginal?: () => void;
 }) {
   const notebook = useNotebook();
@@ -237,7 +389,7 @@ function GuidedOverview({ panel, allPanels, job, attachments, onAddToQuestion, o
   const suggestions = (latest?.suggestions ?? []).map((suggestion) => suggestion.text).filter((question) => !asked.has(question.toLowerCase()));
   const questions = [...new Set([...suggestions.filter((question) => selected.includes(question)), draft.trim()].filter(Boolean))];
   const submit = (values: string[]) => {
-    const added = values.map((question) => onCreate({ parentId: panel.id, question, attachments })).filter(Boolean);
+    const added = values.map((question) => questionList.onCreate({ parentId: panel.id, question, attachments })).filter(Boolean);
     if (!added.length) return;
     onClearAttachments();
     setDraft("");
@@ -273,9 +425,7 @@ function GuidedOverview({ panel, allPanels, job, attachments, onAddToQuestion, o
         <h2>Your questions</h2>
         <ul className="guided-questions">
           {children.map((child, index) => (
-            <QuestionRow key={child.id} question={child} panels={allPanels} open={open}
-              pageLabel={pageLabel} onJump={onJumpToSource} initiallyOpen={index === 0}
-              jobs={jobs} highlights={diveHighlights} originalAnswers={originalAnswers} />
+            <QuestionRow key={child.id} question={child} questionList={questionList} initiallyOpen={index === 0} />
           ))}
         </ul>
       </> : null}
@@ -307,7 +457,7 @@ function GuidedOverview({ panel, allPanels, job, attachments, onAddToQuestion, o
               setCustom(true);
               requestAnimationFrame(() => customRef.current?.focus());
             }}>Ask your own</button> : null}
-            <ContextPicker onAdd={(text) => onAddToQuestion("context", text)} />
+            <ContextPicker onAdd={(text) => onAddToQuestion("context", text)} onSelectSource={(trigger) => questionList.selectSource(panel.id, trigger)} />
             {!discovering && !children.length && !questions.length ? <button type="button" className="guided-action" onClick={() => submit([startingPoint])}>Give me a starting point</button> : null}
           </div>
         </form>
@@ -320,18 +470,19 @@ function GuidedOverview({ panel, allPanels, job, attachments, onAddToQuestion, o
   );
 }
 
-function GuidedThread({ open, onCreate, diagrams, turnRequest, showOriginal, selectOriginal, ...pane }: DivePanelPaneProps & {
-  open: (id: string) => void;
-  onCreate: CreateQuestion;
+function GuidedThread({ questionList, diagrams, turnRequest, showOriginal, selectOriginal, onComposeInThread, ...pane }: DivePanelPaneProps & {
+  questionList: GuidedQuestionListProps;
   diagrams: boolean;
   turnRequest?: DiveTurnRequest;
   showOriginal: boolean;
   selectOriginal: (id: string, original: boolean) => void;
+  onComposeInThread: () => void;
 }) {
-  const { panel, allPanels, attachments, job, pageLabel, onSendMessage, onAddToQuestion, onClearAttachments, onRemoveAttachment } = pane;
+  const { panel, allPanels, attachments, job, onSendMessage } = pane;
+  const { open, onCreate } = questionList;
   const notebook = useNotebook();
-  const [draft, setDraft] = useReaderDraft(notebook?.store.drafts, "dive:" + panel.id);
   const [composing, setComposing] = useState(false);
+  const [newChildId, setNewChildId] = useState<string>();
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const { original, simpler } = questionAnswer(panel);
@@ -346,26 +497,15 @@ function GuidedThread({ open, onCreate, diagrams, turnRequest, showOriginal, sel
   const index = !showOriginal && simpler >= 0 ? simpler : original;
   const answer = panel.turns[index];
   const children = childrenOf(allPanels, panel.id);
-  const suggestions = (answer?.suggestions ?? []).filter((item) => item.kind === "ask" &&
-    !children.some((child) => child.selection.trim().toLowerCase() === item.text.toLowerCase()));
+  const editor = useFollowUp(pane, index, onCreate);
   const latest = panel.turns.at(-1);
   const failed = !job && latest?.role === "assistant" && latest.status;
   const lastQuestion = panel.turns.findLast((turn) => turn.role === "user");
   const excluded = Boolean(answer?.content.trimStart().startsWith("[not-covered]"));
   const compose = () => {
+    onComposeInThread();
     setComposing(true);
     requestAnimationFrame(() => composerRef.current?.focus());
-  };
-  const follow = (question: string, options: Partial<Pick<GuidedQuestionRequest, "answerTurnIndex" | "attachments" | "diagram">> = {}) => {
-    const id = onCreate({ parentId: panel.id, question, answerTurnIndex: index, attachments, ...options });
-    if (!id) return;
-    if (!options.diagram) {
-      onClearAttachments();
-      setDraft("");
-      setComposing(false);
-    }
-    open(id);
-    return id;
   };
   const diveIntoSelection = (selection: string, { turnIndex = index, occurrence }: DiveHighlightPlacement, mark?: DiveHighlight) => {
     const existing = mark ?? pane.diveHighlights.find((item) =>
@@ -375,13 +515,14 @@ function GuidedThread({ open, onCreate, diagrams, turnRequest, showOriginal, sel
       return;
     }
     const attachment = makeAttachment("answer", selection);
-    const id = follow("Can you explain this part of your answer?", {
+    const id = editor.follow("Can you explain this part of your answer?", {
       answerTurnIndex: turnIndex,
       attachments: attachment ? addAttachment(attachments, attachment) : attachments,
     });
     if (!id) return;
     if (existing) pane.onEditHighlight(existing.id, { divePanelId: id });
     else pane.onAddHighlight(panel.id, selection, "", { turnIndex, occurrence, divePanelId: id });
+    open(id);
   };
   const footer = (
     <div className="guided-thread-footer">
@@ -401,7 +542,10 @@ function GuidedThread({ open, onCreate, diagrams, turnRequest, showOriginal, sel
           {notebook || diagrams && !splitDiagram(answer.content).code ? <details ref={menuRef} className="guided-menu">
             <summary className="guided-action" aria-label="Answer options" title="Answer options"><Ellipsis size={18} aria-hidden /></summary>
             <div className="guided-menu-options" onClick={() => { if (menuRef.current) menuRef.current.open = false; }}>
-              {diagrams && !splitDiagram(answer.content).code ? <button type="button" onClick={() => follow("Show this as a diagram.", { diagram: true, attachments: [] })}>Show a diagram</button> : null}
+              {diagrams && !splitDiagram(answer.content).code ? <button type="button" onClick={() => {
+                const id = editor.follow("Show this as a diagram.", { diagram: true, attachments: [] });
+                if (id) open(id);
+              }}>Show a diagram</button> : null}
               {notebook ? <button type="button" onClick={() => void saveNotebookExcerpt(notebook.store, panel.selection + "\n\n" + answer.content,
                 { context: panel.selection, sources: answer.sources, conversationId: panel.id, turnId: answer.id })}>Save to Notebook</button> : null}
             </div>
@@ -410,28 +554,11 @@ function GuidedThread({ open, onCreate, diagrams, turnRequest, showOriginal, sel
       ) : null}
       {children.length ? <div className="guided-children">
         <h3>Follow-up questions</h3>
-        <ul className="guided-questions">{children.map((child) => <li key={child.id}>
-          <button type="button" className="guided-child" onClick={() => open(child.id)}>
-            <InlineDiveMath text={child.selection || child.label} /><ChevronRight size={16} aria-hidden />
-          </button>
-        </li>)}</ul>
+        <FollowUpQuestions questions={children} questionList={questionList} newQuestionId={newChildId} />
       </div> : null}
-      {!job && !excluded && !draft.trim() && suggestions.length ? <div className="guided-follow-up">
-        <h3>Suggested follow-ups</h3>
-        <ul className="guided-questions">{suggestions.map(({ text }) => <li key={text}>
-          <button type="button" className="guided-child guided-suggested-follow-up" onClick={() => follow(text)}>
-            <InlineDiveMath text={text} /><ChevronRight size={16} aria-hidden />
-          </button>
-        </li>)}</ul>
-      </div> : null}
-      {answer ? composing || attachments.length || draft ? (
-        <div className="guided-follow-up">
-          <QuestionComposer value={draft} onChange={setDraft} onSubmit={() => follow(draft.trim())} placeholder="Ask a follow-up…"
-            submitLabel="Ask" busyLabel="Asking…" attachments={attachments} pageLabel={pageLabel}
-            onRemoveAttachment={onRemoveAttachment} textareaRef={composerRef} />
-          <ContextPicker onAdd={(text) => onAddToQuestion("context", text)} />
-        </div>
-      ) : <button type="button" className="guided-action guided-follow-up-button" onClick={compose}>Ask a follow-up</button> : null}
+      <FollowUpControls pane={pane} turnIndex={index} followUps={children} editor={editor} composing={composing} selectSource={questionList.selectSource}
+        onAsked={(id) => { setComposing(false); setNewChildId(id); }}
+        onCompose={compose} onFocus={onComposeInThread} composerRef={composerRef} />
     </div>
   );
   return <DivePanelPane {...pane}

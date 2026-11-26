@@ -45,6 +45,7 @@ interface HighlightContainerProps {
   ) => void;
   // A text or area highlight's content, added to the next question.
   onAddToQuestion: (content: CommentedHighlight["content"], position: ScaledPosition) => void;
+  addToQuestionLabel: () => string | undefined;
   addToQuestionTitle: () => string;
   notesCollapsed: boolean;
 }
@@ -82,6 +83,7 @@ function AnnotationHighlight({
   isDiveOpen,
   onStartDive,
   onAddToQuestion,
+  addToQuestionLabel,
   addToQuestionTitle,
 }: HighlightContainerProps) {
   const {
@@ -128,6 +130,7 @@ function AnnotationHighlight({
                 })
             : undefined
         }
+        addToQuestionLabel={addToQuestionLabel()}
         addToQuestionTitle={addToQuestionTitle()}
         onDelete={() => deleteHighlight(highlight.id)}
         activeStyle={highlight.highlightStyle ?? "highlight"}

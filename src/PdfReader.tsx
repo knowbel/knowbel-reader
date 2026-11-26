@@ -34,7 +34,7 @@ import { HIGHLIGHT_COLOR_PRESETS } from "./highlightColors";
 import type { CommentedHighlight } from "./types";
 import "./App.css";
 import PersistentPdfPane from "./deepdive/PersistentPdfPane";
-import DeepDiveView from "./deepdive/DeepDiveView";
+import DeepDiveView, { type SourceAttachmentTarget } from "./deepdive/DeepDiveView";
 import type { DiveHighlight, DiveHighlightPlacement, DivePanel, DiveJobState, DiveTurnRequest, SummaryJobState } from "./deepdive/types";
 import {
   ancestorChain,
@@ -297,6 +297,7 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
   const askAttachmentSetter = useRef(updateAskAttachments); askAttachmentSetter.current = updateAskAttachments;
   const setAskAttachments = useCallback((value: SetStateAction<Attachment[]>) => askAttachmentSetter.current(value), []);
   const [diveAttachments, updateDiveAttachments] = useState<Record<string, Attachment[]>>({});
+  const sourceAttachmentTarget = useRef<SourceAttachmentTarget | null>(null);
   const diveAttachmentMap = useRef(diveAttachments); diveAttachmentMap.current = diveAttachments;
   const setDiveAttachments = useCallback((action: SetStateAction<Record<string, Attachment[]>>) => {
     const next = typeof action === "function" ? action(diveAttachmentMap.current) : action;
@@ -1130,8 +1131,7 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
   // Deep Dive, otherwise into a fresh Ask thread (opening it). Reads the current
   // mode through refs — the PDF's selection tip is rendered once per
   // selection and would otherwise act on a stale one.
-  const pushAttachment = useCallback((attachment: Attachment, divePanelId?: string) => {
-      const targetDive = divePanelId ?? diveFocusIdRef.current;
+  const pushAttachment = useCallback((attachment: Attachment, targetDive = sourceAttachmentTarget.current?.panelId ?? diveFocusIdRef.current) => {
       if (targetDive) {
         setDiveAttachments((all) => ({ ...all, [targetDive]: addAttachment(all[targetDive] ?? [], attachment) }));
         return;
@@ -1158,8 +1158,14 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
   const addPdfContentToQuestion = useCallback(
     async (content: GhostHighlight["content"], position: ScaledPosition) => {
       const pageNumber = position.boundingRect.pageNumber;
+      const target = sourceAttachmentTarget.current;
+      const targetDive = target?.panelId ?? diveFocusIdRef.current;
       if (content.text) {
-        addToQuestion("document", content.text, pageNumber);
+        const attachment = makeAttachment("document", content.text, pageNumber);
+        if (attachment) {
+          pushAttachment(attachment, targetDive);
+          target?.onAttached?.();
+        }
         return;
       }
       const parsed = parseDataUrlImage(content.image);
@@ -1172,9 +1178,10 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
       } catch {
         // No text for the region: the image alone.
       }
-      pushAttachment(makeRegionAttachment(image, pageNumber, page, position.boundingRect));
+      pushAttachment(makeRegionAttachment(image, pageNumber, page, position.boundingRect), targetDive);
+      target?.onAttached?.();
     },
-    [addToQuestion, pushAttachment],
+    [pushAttachment],
   );
 
   const openAsk = () => {
@@ -1840,6 +1847,10 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
     onPin: handlePin,
     onAddToQuestion: (content: GhostHighlight["content"], position: ScaledPosition) =>
       void addPdfContentToQuestion(content, position),
+    addToQuestionLabel: () => {
+      const focus = diveFocusIdRef.current;
+      return focus && getExperiments().guidedQuestions && guidedRoot(panelsRef.current, focus) ? "Add context" : undefined;
+    },
     addToQuestionTitle: () =>
       diveFocusIdRef.current ? "Add to this dive's next question" : "Ask about this selection in a new thread",
     glossary: glossaryBindings,
@@ -2010,6 +2021,13 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
             rootSlotRef={deepDiveRootSlotRef}
             onSendMessage={sendDiveMessage}
             onCreateGuidedQuestion={openGuidedQuestion}
+            sourceAttachmentTarget={sourceAttachmentTarget}
+            onSelectSourceText={() => {
+              setBaseTool("select");
+              setOneShotTool(null);
+              window.getSelection()?.removeAllRanges();
+              highlighterUtilsRef.current?.setTip(null);
+            }}
             onNestedDive={handleNestedDive}
             onSuggestedDive={handleSuggestedDive}
             onSummarizeTree={summarizeDiveTree}

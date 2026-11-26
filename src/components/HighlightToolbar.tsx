@@ -26,6 +26,7 @@ export interface HighlightToolbarProps {
   glossaryDisabledReason?: string;
   // Adds the selection to the next question — Ask's, or the open dive's.
   onAddToQuestion?: () => void;
+  addToQuestionLabel?: string;
   addToQuestionTitle?: string;
   onDelete?: () => void;
   // Style buttons are only shown when this is set (text highlights).
@@ -47,7 +48,7 @@ export interface HighlightToolbarProps {
 function rememberPen(change: { color?: string; style?: HighlightStyle }) {
   try { const previous = JSON.parse(localStorage.getItem("highlight-pen") ?? "null") ?? { color: HIGHLIGHT_COLOR_PRESETS[0], style: "highlight" }; const pen = { ...previous, ...change }; localStorage.setItem("highlight-pen", JSON.stringify(pen)); window.dispatchEvent(new CustomEvent("knowbel-pen-change", { detail: pen })); } catch { /* session pen remains usable */ }
 }
-export default function HighlightToolbar({ classPrefix = "TextHighlight", copyText, note, divePanelId, onOpenDive, onStartDive, onPin, onAddToGlossary, glossaryDisabledReason, onAddToQuestion, addToQuestionTitle, onDelete, activeStyle, onStyleChange, activeColor, onColorChange }: HighlightToolbarProps) {
+export default function HighlightToolbar({ classPrefix = "TextHighlight", copyText, note, divePanelId, onOpenDive, onStartDive, onPin, onAddToGlossary, glossaryDisabledReason, onAddToQuestion, addToQuestionLabel = "Ask", addToQuestionTitle, onDelete, activeStyle, onStyleChange, activeColor, onColorChange }: HighlightToolbarProps) {
   const [more, setMore] = useState(false), [copied, setCopied] = useState(false), [added, setAdded] = useState(false);
   const color = activeColor ?? HIGHLIGHT_COLOR_PRESETS[0];
   const chooseColor = (value: string) => { rememberPen({ color: value, ...(activeStyle ? { style: activeStyle } : {}) }); onColorChange?.(value); };
@@ -55,7 +56,7 @@ export default function HighlightToolbar({ classPrefix = "TextHighlight", copyTe
     <div className="highlight-toolbar__row">
       {onColorChange ? <button type="button" className={`${classPrefix}__highlight-button`} title="Highlight selection" onClick={(event) => { event.stopPropagation(); chooseColor(color); }}><span className="capture-color-dot" style={{ background: color }} />Highlight</button> : onPin ? <button type="button" className="dive-badge" onClick={(event) => { event.stopPropagation(); onPin(); }}>Add to notebook</button> : null}
       {note?.button}
-      {onAddToQuestion ? <button type="button" className="dive-badge add-to-question" title={addToQuestionTitle ?? "Ask about this selection"} disabled={added} onClick={(event) => { event.stopPropagation(); onAddToQuestion(); setAdded(true); }}>{added ? <Check size={12} /> : <MessageSquarePlus size={12} />}{added ? "Added" : "Ask"}</button> : null}
+      {onAddToQuestion ? <button type="button" className="dive-badge add-to-question" title={addToQuestionTitle ?? "Ask about this selection"} disabled={added} onClick={(event) => { event.stopPropagation(); onAddToQuestion(); setAdded(true); }}>{added ? <Check size={12} /> : <MessageSquarePlus size={12} />}{added ? "Added" : addToQuestionLabel}</button> : null}
       <button type="button" className="highlight-toolbar__more-toggle" aria-label="More selection actions" aria-expanded={more} onClick={(event) => { event.stopPropagation(); setMore((value) => !value); }}>•••</button>
     </div>
     {more ? <div className="highlight-toolbar__more">

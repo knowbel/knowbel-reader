@@ -19,6 +19,7 @@ export interface DiveSelectionTipProps {
   onOpenDive?: (divePanelId: string) => void;
   onPin: () => void;
   onAddToQuestion?: () => void;
+  addToQuestionLabel?: string;
   onClose: () => void;
 }
 
@@ -37,6 +38,7 @@ export default function DiveSelectionTip({
   onOpenDive,
   onPin,
   onAddToQuestion,
+  addToQuestionLabel,
   onClose,
 }: DiveSelectionTipProps) {
   const notebook = useNotebook();
@@ -65,6 +67,7 @@ export default function DiveSelectionTip({
         onStartDive={onDiveDeeper}
         onPin={onPin}
         onAddToQuestion={onAddToQuestion}
+        addToQuestionLabel={addToQuestionLabel}
         addToQuestionTitle="Add to this dive's next question"
         activeStyle={pendingStyle}
         onStyleChange={setPendingStyle}

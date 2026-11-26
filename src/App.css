@@ -980,9 +980,11 @@
 
 @media (max-width: 900px) {
   .workspace {
-    grid-template-columns: 1fr;
-    grid-template-rows: 280px 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
+  .workspace:has(> .sidebar) { grid-template-rows: 280px minmax(0, 1fr); }
+  .workspace > .viewer { grid-column: 1; }
 }
 
 /* Dive-panel equivalent of react-pdf-highlighter's own tip-container

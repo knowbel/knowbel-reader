@@ -39,6 +39,9 @@ export function useSelectionCapture(
         // Not selection.toString(): see serializeRange for why that mangles
         // any rendered equation the selection touches.
         const range = selection.getRangeAt(0);
+        // A preview inside the dialogue belongs to another question's turns.
+        const inPreview = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest("[data-dive-preview]");
+        if (inPreview(range.startContainer) || inPreview(range.endContainer)) return;
         const text = serializeRange(range);
         if (!text || text.length > MAX_SELECTION_LENGTH) return;
         const anchorNode = selection.anchorNode;

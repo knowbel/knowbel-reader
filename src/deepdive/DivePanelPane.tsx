@@ -322,7 +322,7 @@ export function InlineDiveAnswer({ content, sources, turnIndex, highlights, onOp
     onJumpToSource,
   };
   const components = useAnnotationComponents(handlers);
-  return <div className="dive-turn">
+  return <div className="dive-turn" data-dive-preview>
     <TurnMarkdown content={content} turnIndex={turnIndex} components={components} sources={sources}
       pageLabel={pageLabel} annotate={{ targets: highlightTargets(highlights), claims: new Map(), strictOccurrence: true }} />
   </div>;
@@ -801,6 +801,7 @@ export default function DivePanelPane({
             clear();
           }}
           onPin={() => { if (notebook) void saveNotebookExcerpt(notebook.store, captured.markdown ?? captured.text, { context: captured.context, sources: panel.turns[captured.turnIndex ?? 0]?.sources, conversationId: panel.id, turnId: panel.turns[captured.turnIndex ?? 0]?.id }); else onPin(captured.text, captured.context); }}
+          addToQuestionLabel={guidedAnswer ? "Add context" : undefined}
           onAddToQuestion={() => {
             // The quoted passage a root dive opens with is the document's
             // own text; everything else here is an answer.
@@ -810,8 +811,10 @@ export default function DivePanelPane({
               onAddToQuestion("answer", captured.text);
             }
             clear();
-            if (guidedAnswer) guidedAnswer.onAttach();
-            else composerRef.current?.focus();
+            if (guidedAnswer) {
+              window.getSelection()?.removeAllRanges();
+              guidedAnswer.onAttach();
+            } else composerRef.current?.focus();
           }}
           onClose={clear}
         />

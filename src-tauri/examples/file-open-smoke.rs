@@ -120,6 +120,30 @@ fn main() {
                     println!("Multiple-file delivery recovers from a damaged file and renders PDF.");
                     let errors = eval(&main, "window.__errors").await?;
                     if errors.as_array().is_some_and(|e| !e.is_empty()) { return Err(format!("Frontend errors: {errors}")); }
+
+                    wait(&main, "!!document.querySelector('.notebook-dock')").await?;
+                    eval(&main, r#"(() => {if(document.querySelector('.notebook-dock').hidden)document.querySelector('button[aria-label="Notebook"]').click();return true})()"#).await?;
+                    eval(&main, r#"document.querySelector('button[aria-label="New note"]').click()"#).await?;
+                    wait(&main, "!!document.querySelector('.nb-rich-editor')").await?;
+                    let edited = eval(&main, r#"(() => {
+                        const editor = document.querySelector('.nb-rich-editor');
+                        editor.focus();
+                        return document.execCommand('insertText', false, 'Saved before window close');
+                    })()"#).await?;
+                    if edited != true { return Err("Could not type the notebook edit for the close check".into()); }
+                    handle.get_webview_window("main").ok_or("Reader window is missing")?
+                        .close().map_err(|e| e.to_string())?;
+                    for _ in 0..50 {
+                        if handle.get_webview_window("main").is_none() { break; }
+                        pause().await;
+                    }
+                    if handle.get_webview_window("main").is_some() {
+                        return Err("The reader window stayed open after the close request".into());
+                    }
+                    let saved = std::fs::read_dir(&library).map_err(|e| e.to_string())?.flatten().any(|entry| {
+                        std::fs::read_to_string(entry.path().join("notebook.json")).unwrap_or_default().contains("Saved before window close")
+                    });
+                    if !saved { return Err("Closing the reader lost the active notebook edit".into()); }
                     Ok(())
                 }.await;
                 let message = match &result { Ok(()) => "PASS".to_string(), Err(error) => format!("FAIL: {error}") };
@@ -131,6 +155,11 @@ fn main() {
         })
         .build(context).expect("build file-open smoke app")
         .run(|app, event| {
-            if let tauri::RunEvent::Opened { urls } = event { opened_files::receive(app, urls); }
+            match event {
+                tauri::RunEvent::Opened { urls } => opened_files::receive(app, urls),
+                // Keep the fixture alive to check the saved data after its last window closes.
+                tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+                _ => {}
+            }
         });
 }

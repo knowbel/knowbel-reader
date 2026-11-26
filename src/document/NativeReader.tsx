@@ -48,6 +48,7 @@ import { sendNativeDive } from "./nativeDives";
 import { openingMessage } from "../deepdive/prompts";
 import { getExperiments, useExperiments } from "../deepdive/experiments";
 import { DISCOVER_QUESTIONS } from "../deepdive/guided";
+import type { SourceAttachmentTarget } from "../deepdive/DeepDiveView";
 import type { DiveTurnRequest } from "../deepdive/types";
 import { pageQuote, pageSelectionAnchor, samePage } from "../web/selection";
 import type { PageInteraction, PageMark } from "../web/browser";
@@ -173,6 +174,7 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
   const [askFocus, setAskFocus] = useState(0);
   const [openThreadId, setOpenThreadId] = useState<string | null>(session.meta.view?.threadId ?? null);
   const [diveFocusId, setDiveFocusId] = useState<string | null>(() => { const id = session.meta.view?.nativeDiveFocus; return id && askStore.get(id)?.mode === "dive" ? id : null; });
+  const sourceAttachmentTarget = useRef<SourceAttachmentTarget | null>(null);
   const [diveTurnRequest, setDiveTurnRequest] = useState<DiveTurnRequest>();
   const { guidedQuestions } = useExperiments();
   const [diveHighlightFocusId, setDiveHighlightFocusId] = useState<string | null>(null);
@@ -350,7 +352,7 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
   });
   const captureSelection = useEvent((next: FlowSelection) => {
     const id = next.annotationId ? linkedDiveId(next.annotationId) : undefined;
-    if (id && id !== diveFocusId) {
+    if (id && id !== diveFocusId && !sourceAttachmentTarget.current?.onAttached) {
       openSavedDive(id);
       return;
     }
@@ -438,10 +440,10 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
       notebook.reveal(captureEntryId(`native:${annotation.id}`));
     })().catch(() => showNotice("Couldn't capture that area. Select its text or image instead.")));
   });
-  const startSelectionQuestion = (attached: Attachment[]) => {
+  const startSelectionQuestion = (attached: Attachment[], target = sourceAttachmentTarget.current?.panelId ?? diveFocusId) => {
     if (!attached.length) return;
-    if (diveFocusId && askStore.get(diveFocusId)?.mode === "dive") {
-      const key = `dive:${diveFocusId}`;
+    if (target && askStore.get(target)?.mode === "dive") {
+      const key = `dive:${target}`;
       notebook.drafts?.setAttachments(key, attached.reduce(addAttachment, notebook.drafts.getAttachments(key)));
       return;
     }
@@ -453,10 +455,14 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
   };
   const addToQuestion = (anchor: FlowAnchor) => {
     closeTip();
+    const target = sourceAttachmentTarget.current;
+    const targetDive = target?.panelId ?? diveFocusId;
+    if (target?.onAttached) window.getSelection()?.removeAllRanges();
     trackJob((async () => {
       const attached = await selectedAttachments(anchor);
-      if (controller.current.signal.aborted) return;
-      startSelectionQuestion(attached);
+      if (controller.current.signal.aborted || !attached.length) return;
+      startSelectionQuestion(attached, targetDive);
+      target?.onAttached?.();
     })().catch((error) => { if (!controller.current.signal.aborted) showNotice(error instanceof Error ? error.message : "Couldn't attach this selection."); }));
   };
   const dive = useEvent((anchor: FlowAnchor) => {
@@ -773,7 +779,8 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
     </SidebarFrame> : null}
     {hoveredAnnotationId ? <style>{`.native-reader [data-annotation-id="${CSS.escape(hoveredAnnotationId)}"] { box-shadow: 0 0 0 2px var(--rphp-accent, #5b50e6); }`}</style> : null}
     <div className="app-main native-workspace">
-      {diveFocusId ? <Suspense fallback={<p className="reader-loading">Opening Deep Dive…</p>}><NativeDiveView store={askStore} engine={engine} notebook={notebook} getContext={getAskContext} controllers={session.diveControllers}
+      {diveFocusId ? <Suspense fallback={<p className="reader-loading">Opening Deep Dive…</p>}><NativeDiveView store={askStore} engine={engine} notebook={notebook} getContext={getAskContext} controllers={session.diveControllers} sourceAttachmentTarget={sourceAttachmentTarget}
+        onSelectSourceText={() => { setTool("select"); setPageMode(false); closeTip(); window.getSelection()?.removeAllRanges(); }}
         focusId={diveFocusId} turnRequest={diveTurnRequest} onFocus={setDiveFocusId} onReturn={(id, options) => {
           const thread = askStore.get(id);
           if (!options?.keepQuestionOpen) setDiveFocusId(id);
@@ -823,17 +830,19 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
         onPaper={(paper) => { if (selectedAnnotation) changeAnnotations(annotations.map((item) => item.id === selectedAnnotation.id ? { ...item, paper } : item)); }}
         diveId={selectedAnnotation ? linkedDiveId(selectedAnnotation.id) : undefined} onOpenDive={openSavedDive}
         onDive={() => dive(selection.anchor)} onAddToQuestion={() => addToQuestion(selection.anchor)}
+        addToQuestionLabel={guidedQuestions && diveFocusId && askStore.get(diveFocusId)?.guided ? "Add context" : undefined}
         onPin={() => { const anchor = selection.anchor; void saveNotebookExcerpt(notebook, anchorText(model, anchor), { locationLabel: anchorLabel(model, anchor), position: engine.unitForAnchor(anchor), native: { id: crypto.randomUUID(), kind: "highlight", anchor, text: anchorText(model, anchor), comment: "", color: pen.color, style: pen.style, createdAt: new Date().toISOString() } }); closeTip(); }}
         onGlossary={() => { const id = addGlossaryTerm(glossary, anchorText(model, selection.anchor), engine.unitForAnchor(selection.anchor), glossaryContext()); if (id) setTipGlossaryId(id); }} />}
     </FloatingTip>, document.body) : null}
   </div></NotebookProvider>;
 }
 
-function NativeSelectionTip({ onOpenNote, annotation, text, pen, onSave, onDelete, onPaper, diveId, onOpenDive, onDive, onAddToQuestion, onPin, onGlossary }: {
+function NativeSelectionTip({ onOpenNote, annotation, text, pen, onSave, onDelete, onPaper, diveId, onOpenDive, onDive, onAddToQuestion, addToQuestionLabel, onPin, onGlossary }: {
   onOpenNote: () => void; annotation?: DocumentAnnotation; text: string; pen: HighlightPen;
   diveId?: string; onOpenDive: (id: string) => void;
   onSave: (comment: string, color: string, style: DocumentAnnotation["style"]) => void;
   onDelete: () => void; onPaper: (paper: string) => void; onDive: () => void; onAddToQuestion: () => void; onPin: () => void; onGlossary: () => void;
+  addToQuestionLabel?: string;
 }) {
   const isSticker = annotation?.kind === "sticker";
   const [style, setStyle] = useState(annotation?.style ?? pen.style);
@@ -841,6 +850,7 @@ function NativeSelectionTip({ onOpenNote, annotation, text, pen, onSave, onDelet
   const note = { panel: null, button: <button type="button" className="TextHighlight__comment-button" onClick={onOpenNote}>Note</button> };
   return <div ref={ref} className="flow-selection-tip">
     <HighlightToolbar copyText={text} note={note} divePanelId={diveId} onOpenDive={onOpenDive} onStartDive={onDive} onAddToQuestion={onAddToQuestion}
+      addToQuestionLabel={addToQuestionLabel} addToQuestionTitle={addToQuestionLabel ? "Add to this dive's next question" : undefined}
       onAddToGlossary={text ? onGlossary : undefined} glossaryDisabledReason={isGlossaryCandidate(text) ? undefined : "Select a term of up to eight words"}
       onPin={!annotation ? onPin : undefined} onDelete={annotation ? onDelete : undefined}
       activeStyle={style} onStyleChange={isSticker ? undefined : (next) => { setStyle(next); if (annotation) onSave(annotation.comment, annotation.color, next); }}
