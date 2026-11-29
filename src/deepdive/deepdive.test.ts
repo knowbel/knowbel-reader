@@ -70,8 +70,9 @@ const turn = (role: DiveTurn["role"], content: string, sources?: SourceRef[]): D
 
 // ---- Experiments ------------------------------------------------------------------
 
-test("every experiment is off by default, and saved settings only set known flags", () => {
-  assert.ok(Object.values(DEFAULT_EXPERIMENTS).every((on) => on === false));
+test("Guided Deep Dive is on by default, and saved settings only set known flags", () => {
+  const enabled = Object.entries(DEFAULT_EXPERIMENTS).flatMap(([key, value]) => value ? [key] : []);
+  assert.deepEqual(enabled, ["guidedQuestions"]);
   assert.deepEqual(parseExperiments(null), DEFAULT_EXPERIMENTS);
   assert.deepEqual(parseExperiments("not json"), DEFAULT_EXPERIMENTS);
   const parsed = parseExperiments(JSON.stringify({ suggestions: true, removedFlag: true, localWindow: "yes" }));

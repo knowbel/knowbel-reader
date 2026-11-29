@@ -47,7 +47,7 @@ export function nativeDivePanels(threads: AskThread[], engine: DocumentEngine): 
       guided: thread.guided, selection, selectionParts,
       selectionImage: thread.selectionImage, label: thread.title.slice(0, 60), contextText: thread.contextText ?? "",
       ...(thread.anchor ? { pageNumber: engine.unitForAnchor(thread.anchor), locationLabel: engine.labelForUnit(engine.unitForAnchor(thread.anchor)) } : {}),
-      turns: thread.turns.filter((turn) => turn.status !== "streaming").map((turn) => ({ id: turn.id, role: turn.role, content: turn.content, shortAnswerEnd: turn.shortAnswerEnd, at: turn.at, sources: turn.sources, attachments: turn.attachments, suggestions: turn.suggestions, diagram: turn.diagram, simplify: turn.simplify, ...(turn.status === "error" ? { status: "error" as const, error: turn.content } : {}) })),
+      turns: thread.turns.filter((turn) => turn.status !== "streaming").map((turn) => ({ id: turn.id, role: turn.role, content: turn.content, shortAnswerEnd: turn.shortAnswerEnd, at: turn.at, sources: turn.sources, attachments: turn.attachments, suggestions: turn.suggestions, diagram: turn.diagram, simplify: turn.simplify, ...(turn.status === "error" ? { status: "error" as const, error: turn.error ?? turn.content } : {}) })),
       createdAt: thread.createdAt, summary: thread.summary, baseSources: thread.baseSources, sourceRegistry: thread.sourceRegistry, inheritedSources: thread.inheritedSources,
     };
   });

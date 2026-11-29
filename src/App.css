@@ -3173,64 +3173,38 @@
    is generated content, so it's never part of a text selection. */
 .cite-chip {
   display: inline-block;
-  max-width: 95%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin: 0 0.1em 0 0.25em;
-  padding: 0 0.4em;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  margin: 0 0 0 0.12em;
+  padding: 0.08em 0.2em;
+  border-radius: 0.2em;
   color: var(--muted);
   font-family: system-ui, sans-serif;
-  font-size: 0.68em;
-  font-weight: 600;
-  line-height: 1.55;
+  font-size: 0.65em;
+  font-weight: 500;
+  line-height: 1.2;
   text-decoration: none;
-  vertical-align: 0.12em;
+  vertical-align: 0.3em;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
 
 .cite-chip::after {
-  content: attr(data-label);
+  content: attr(data-marker);
 }
 
 .cite-chip:hover,
 .cite-chip:focus-visible {
-  border-color: var(--link);
   color: var(--link);
   background: var(--link-tint);
 }
 
-.cite-chip--inferred {
-  border-style: dotted;
-}
-
 .cite-chip--general {
-  border-style: dashed;
   cursor: default;
 }
 
 .cite-chip--unverified,
 .cite-chip--warn {
-  border-color: var(--danger);
   color: var(--danger);
-}
-
-:is(.dive-turn-assistant, .ask-turn-assistant, .tree-summary) .cite-chip {
-  margin: 0 0 0 0.12em;
-  padding: 0.08em 0.2em;
-  border: 0;
-  border-radius: 0.2em;
-  font-size: 0.65em;
-  font-weight: 500;
-  line-height: 1.2;
-  vertical-align: 0.3em;
-}
-
-:is(.dive-turn-assistant, .ask-turn-assistant, .tree-summary) .cite-chip::after {
-  content: attr(data-marker);
 }
 
 .cite-preview {

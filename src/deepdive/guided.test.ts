@@ -6,6 +6,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { rehypeAnnotate } from "./annotate.ts";
+import { requestDiveReply } from "./job.ts";
 import { buildDivePrompt } from "./prompts.ts";
 import { appendTurn, createRootPanel } from "./tree.ts";
 import { createGuidedQuestion, DISCOVER_QUESTIONS, EXPLANATION_SEPARATOR, forDiveRequest, guideDiscovery, guidedReply, guidedRoot, guidedShortAnswer, NO_GUIDE_ORIENTATION, questionAnswer, readGuideOrientation, streamingGuidedAnswer } from "./guided.ts";
@@ -82,6 +83,45 @@ test("an interrupted simplification leaves the original answer available", () =>
   const original = appendTurn(appendTurn(child, "user", "Why?"), "assistant", "Original answer");
   const stopped = appendTurn(appendTurn(original, "user", "Simplify", { simplify: true }), "assistant", "Stopped", { status: "cancelled" });
   assert.deepEqual(questionAnswer(stopped), { original: 1, simpler: -1 });
+});
+
+test("a saved empty or failed reply does not hide a recovered answer", () => {
+  const child = createGuidedQuestion(guide, { parentId: guide.id, question: "Why?", attachments: [] }, pageLabel);
+  const asked = appendTurn(child, "user", "Why?");
+  const empty = appendTurn(asked, "assistant", "  ");
+  assert.deepEqual(questionAnswer(empty), { original: -1, simpler: -1 });
+  const warning = appendTurn(appendTurn(empty, "user", "Why?"), "assistant", "⚠️ No answer came back.");
+  assert.deepEqual(questionAnswer(warning), { original: -1, simpler: -1 });
+  const recovered = appendTurn(appendTurn(warning, "user", "Why?"), "assistant", "A recovered answer.");
+  assert.deepEqual(questionAnswer(recovered), { original: 5, simpler: -1 });
+});
+
+test("guided questions retry a reply with only suggestions once", async () => {
+  const child = createGuidedQuestion(guide, { parentId: guide.id, question: "Why?", attachments: [] }, pageLabel);
+  const options = { signal: new AbortController().signal, suggestions: true };
+  const empty = "<next>\nask: Would a different passage help?\n</next>";
+  let attempts = 0;
+  const reply = await requestDiveReply(child, async () => ++attempts === 1 ? empty : "Bacteria used oxygen. [S1]", options);
+  assert.equal(attempts, 2);
+  assert.equal(reply.body, "Bacteria used oxygen. [S1]");
+  assert.deepEqual(reply.suggestions, []);
+
+  attempts = 0;
+  await assert.rejects(requestDiveReply(child, async () => { attempts++; return empty; }, options), /empty answer/);
+  assert.equal(attempts, 2);
+});
+
+test("guided questions surface request failures and respect cancellation without another request", async () => {
+  const child = createGuidedQuestion(guide, { parentId: guide.id, question: "Why?", attachments: [] }, pageLabel);
+  const controller = new AbortController();
+  const options = { signal: controller.signal, suggestions: true };
+  let attempts = 0;
+  await assert.rejects(requestDiveReply(child, async () => { attempts++; throw new Error("Connection failed."); }, options), /Connection failed/);
+  assert.equal(attempts, 1);
+
+  attempts = 0;
+  await assert.rejects(requestDiveReply(child, async () => { attempts++; controller.abort(); return ""; }, options), { name: "AbortError" });
+  assert.equal(attempts, 1);
 });
 
 test("a guided question saves a single cited answer with a complete equation in its short opening", () => {

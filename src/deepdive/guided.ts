@@ -112,10 +112,14 @@ export function guidedReply(panel: DivePanel, raw: string): ReturnType<typeof sp
   return { body: answer.content, shortAnswerEnd: answer.shortAnswerEnd, suggestions: questions.slice(0, MAX_GUIDED_FOLLOW_UPS) };
 }
 
+export function isQuestionAnswer(turn: DiveTurn | undefined): boolean {
+  return turn?.role === "assistant" && !turn.status && Boolean(turn.content.trim()) && !turn.content.startsWith("⚠️");
+}
+
 export function questionAnswer(panel: DivePanel) {
   const original = panel.turns.findIndex((turn, index) =>
-    turn.role === "assistant" && !turn.status && !panel.turns[index - 1]?.simplify);
+    isQuestionAnswer(turn) && !panel.turns[index - 1]?.simplify);
   const simpler = panel.turns.findLastIndex((turn, index) =>
-    turn.role === "assistant" && !turn.status && panel.turns[index - 1]?.simplify === true);
+    isQuestionAnswer(turn) && panel.turns[index - 1]?.simplify === true);
   return { original, simpler };
 }

@@ -63,11 +63,11 @@ import { cropTarget } from "./xref/preview";
 import { DocDataWriter } from "./storage/docDataWriter";
 import { buildDivePrompt, openingMessage } from "./deepdive/prompts";
 import { getExperiments, useExperiments } from "./deepdive/experiments";
-import { createGuidedQuestion, DISCOVER_QUESTIONS, forDiveRequest, guideDiscovery, guidedReply, guidedRoot, streamingGuidedAnswer, type GuidedQuestionRequest } from "./deepdive/guided";
+import { createGuidedQuestion, DISCOVER_QUESTIONS, forDiveRequest, guideDiscovery, guidedRoot, streamingGuidedAnswer, type GuidedQuestionRequest } from "./deepdive/guided";
 import { divePromptOptions, prepareDiveSources, type DiveRequestContext } from "./deepdive/diveRequest";
 import { labelWithRegistry } from "./deepdive/sourceRegistry";
-import { abortable } from "./deepdive/job";
-import { mergeSuggestions, splitSuggestions, suggestedDiveSources, type DiveSuggestion } from "./deepdive/suggestions";
+import { abortable, requestDiveReply } from "./deepdive/job";
+import { mergeSuggestions, suggestedDiveSources, type DiveSuggestion } from "./deepdive/suggestions";
 import { buildTreeSummaryRequest, treeAnswerCount, treeRevision } from "./deepdive/summary";
 import { streamDiveReply } from "./deepdive/api";
 import { downscaleImage, parseDataUrlImage } from "./deepdive/image";
@@ -1319,7 +1319,9 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
       const ctx = diveRequestContext();
       const experiments = ctx?.experiments ?? getExperiments();
       const attachments = options.attachments ?? [];
-      const prior = options.retry ? { ...panel, turns: panel.turns.slice(0, -1) } : panel;
+      const prior = options.retry && panel.turns.at(-1)?.role === "assistant"
+        ? { ...panel, turns: panel.turns.slice(0, -1) }
+        : panel;
       const withUserTurn = options.retry ? prior : appendTurn(prior, "user", content, { attachments, diagram: options.diagram, simplify: options.simplify });
       const requestPanel = forDiveRequest(withUserTurn, content);
       panelsRef.current = replacePanel(panelsRef.current, withUserTurn);
@@ -1341,7 +1343,6 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
         const labeled = labelWithRegistry(prepared.sources, prior.sourceRegistry ?? []);
         const sources = labeled.sources;
         options.onSources?.(sources);
-        setDiveJobs((jobs) => ({ ...jobs, [panelId]: { phase: "streaming", text: "", sources } }));
         const attachedLabels = attachments.length ? sources.filter((s) => s.via === "attached" || (!s.via && !s.chunkId)).map((s) => s.label) : [];
         if (!sources.length && !image && !attachments.some((attachment) => attachment.image) && !options.generalAllowed && requestPanel.guided !== "guide") {
           setPanels((prev) => {
@@ -1367,22 +1368,23 @@ export default function PdfReader({ initialDocument, onHome, onOpenDocument }: {
           ...(index === 0 && image ? { image } : {}),
           ...(index === sent.length - 1 && images.length ? { images } : {}),
         }));
-        const full = await streamDiveReply({
-          system: prompt.system, ...(prompt.suffix ? { systemSuffix: prompt.suffix } : {}), messages,
-          signal: controller.signal,
-          onText: (chunk) => {
-            if (!active()) return;
-            streamed += chunk;
-            onChunk?.(chunk);
-            const { content: text, shortAnswerEnd } = requestPanel.guided === "question" ? streamingGuidedAnswer(streamed) : { content: streamed };
-            setDiveJobs((jobs) => jobs[panelId] ? { ...jobs, [panelId]: { ...jobs[panelId], text, shortAnswerEnd } } : jobs);
-          },
-        });
+        const { body, suggestions, shortAnswerEnd } = await requestDiveReply(requestPanel, () => {
+          streamed = "";
+          setDiveJobs((jobs) => ({ ...jobs, [panelId]: { phase: "streaming", text: "", sources } }));
+          return streamDiveReply({
+            system: prompt.system, ...(prompt.suffix ? { systemSuffix: prompt.suffix } : {}), messages,
+            signal: controller.signal,
+            onText: (chunk) => {
+              if (!active()) return;
+              streamed += chunk;
+              onChunk?.(chunk);
+              const { content: text, shortAnswerEnd } = requestPanel.guided === "question" ? streamingGuidedAnswer(streamed) : { content: streamed };
+              setDiveJobs((jobs) => jobs[panelId] ? { ...jobs, [panelId]: { ...jobs[panelId], text, shortAnswerEnd } } : jobs);
+            },
+          });
+        }, { signal: controller.signal, suggestions: experiments.suggestions });
         if (!active()) throw new Error("Request stopped.");
-        const reply: ReturnType<typeof guidedReply> = requestPanel.guided ? guidedReply(requestPanel, full) : experiments.suggestions ? splitSuggestions(full) : { body: full, suggestions: [] };
-        const { body, suggestions, shortAnswerEnd } = reply;
         const merged = options.diagram ? [] : requestPanel.guided ? suggestions : experiments.suggestions ? mergeSuggestions(suggestions, sources) : [];
-        if (!body.trim()) throw new Error("The model returned an empty answer. Try asking again.");
         setPanels((prev) => {
           const latest = panelById(prev, panelId);
           if (!latest) return prev;

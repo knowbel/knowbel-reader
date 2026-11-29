@@ -4,17 +4,17 @@ import type { AskTurn } from "../ask/types";
 import type { SendOptions } from "../deepdive/DivePanelPane";
 import { prepareDiveSources, divePromptOptions, type DiveRequestContext } from "../deepdive/diveRequest";
 import { streamDiveReply } from "../deepdive/api";
-import { abortable } from "../deepdive/job";
+import { abortable, requestDiveReply } from "../deepdive/job";
 import { getExperiments } from "../deepdive/experiments";
 import { historyTurns } from "../deepdive/tree";
 import { buildDivePrompt } from "../deepdive/prompts";
 import { labelWithRegistry } from "../deepdive/sourceRegistry";
-import { splitSuggestions, mergeSuggestions } from "../deepdive/suggestions";
+import { mergeSuggestions } from "../deepdive/suggestions";
 import { attachmentImages, attachmentInstructions } from "../grounding/attachments";
 import { markersToPages } from "../grounding/citations";
 import { nativeDivePanels } from "./nativeDives";
 import { DocumentEngine } from "./engine";
-import { forDiveRequest, guidedReply, guidedRoot, streamingGuidedAnswer } from "../deepdive/guided";
+import { forDiveRequest, guidedRoot, streamingGuidedAnswer } from "../deepdive/guided";
 
 // The same retrieval, prompts, stable source labels, suggestions and history
 // as PDF dives, with semantic source locations in place of page rectangles.
@@ -25,7 +25,7 @@ export async function runNativeDive(store: AskStore, id: string, question: strin
   const now = () => new Date().toISOString();
   const signal = context.signal ?? new AbortController().signal;
   const experiments = getExperiments(), attachments = options.attachments ?? [];
-  const previous = options.retry ? thread.turns.slice(0, thread.turns.at(-1)?.role === "assistant" ? -1 : undefined) : thread.turns;
+  const previous = options.retry && thread.turns.at(-1)?.role === "assistant" ? thread.turns.slice(0, -1) : thread.turns;
   const turns: AskTurn[] = options.retry ? previous : [...previous, { id: crypto.randomUUID(), role: "user", content: question, at: now(), attachments, diagram: options.diagram, simplify: options.simplify }];
   store.update(id, (thread) => ({ ...thread, turns, updatedAt: now() }));
   const { panels } = nativeDivePanels(store.getSnapshot(), engine);
@@ -49,9 +49,9 @@ export async function runNativeDive(store: AskStore, id: string, question: strin
       locationLabel: source.locationLabel ?? engine.labelForUnit(source.pageNumber),
     })), thread.sourceRegistry ?? []);
     const sources = labeled.sources;
-    options.onSources?.(sources); update({ sources });
+    options.onSources?.(sources);
     if (!sources.length && !image && !attachments.some((attachment) => attachment.image) && !options.generalAllowed && requestPanel.guided !== "guide") {
-      update({ content: "[not-covered] The passages I found don't answer this question.", status: undefined }, true); return;
+      update({ content: "[not-covered] The passages I found don't answer this question.", sources, status: undefined }, true); return;
     }
     const sent = historyTurns(panel.turns, 4, experiments.keepOpeningAnswer);
     const earlierQuestions = panel.turns.filter((turn) => turn.role === "user" && !sent.includes(turn)).map((turn) => turn.content.slice(0, 500)).slice(-8);
@@ -61,23 +61,24 @@ export async function runNativeDive(store: AskStore, id: string, question: strin
     const images = attachmentImages(attachments).filter((attachment) => !requestPanel.guided || attachment.data !== image?.data);
     const messages = sent.map((turn, i) => ({ role: turn.role, content: turn.role === "assistant" ? markersToPages(turn.content, turn.sources ?? [], context.pageLabel) : turn.content,
       ...(i === 0 && image ? { image } : {}), ...(i === sent.length - 1 && images.length ? { images } : {}) }));
-    const full = await streamDiveReply({ system: prompt.system, ...(prompt.suffix ? { systemSuffix: prompt.suffix } : {}), messages, signal,
-      onText: (chunk) => {
-        if (signal.aborted) return;
-        text += chunk;
-        onChunk?.(chunk);
-        const { content, shortAnswerEnd } = requestPanel.guided === "question" ? streamingGuidedAnswer(text) : { content: text };
-        update({ content, shortAnswerEnd });
-      } });
-    if (signal.aborted) throw new Error("Stopped");
-    const reply: ReturnType<typeof guidedReply> = requestPanel.guided ? guidedReply(requestPanel, full) : experiments.suggestions ? splitSuggestions(full) : { body: full, suggestions: [] };
-    const { body, suggestions, shortAnswerEnd } = reply;
-    if (!body.trim()) throw new Error("The model returned an empty answer. Please retry.");
+    const { body, suggestions, shortAnswerEnd } = await requestDiveReply(requestPanel, () => {
+      text = "";
+      update({ content: "", shortAnswerEnd: undefined, sources });
+      return streamDiveReply({ system: prompt.system, ...(prompt.suffix ? { systemSuffix: prompt.suffix } : {}), messages, signal,
+        onText: (chunk) => {
+          if (signal.aborted) return;
+          text += chunk;
+          onChunk?.(chunk);
+          const { content, shortAnswerEnd } = requestPanel.guided === "question" ? streamingGuidedAnswer(text) : { content: text };
+          update({ content, shortAnswerEnd });
+        } });
+    }, { signal, suggestions: experiments.suggestions });
+    signal.throwIfAborted();
     store.update(id, (thread) => ({ ...thread, sourceRegistry: labeled.registry, ...(experiments.stableSources && !thread.baseSources ? { baseSources: sources } : {}),
       turns: thread.turns.map((turn, i) => i === index ? { ...turn, content: body, shortAnswerEnd, status: undefined, sources, suggestions: options.diagram ? [] : requestPanel.guided ? suggestions : mergeSuggestions(suggestions, sources) } : turn), updatedAt: now() }));
   } catch (error) {
     const message = signal.aborted ? "Stopped. You can retry this question." : error instanceof Error ? error.message : "The answer failed.";
     const partial = requestPanel.guided === "question" ? streamingGuidedAnswer(text).content : text;
-    update({ content: partial ? `${partial}\n\n${message}` : message, shortAnswerEnd: undefined, status: "error" }, true);
+    update({ content: partial ? `${partial}\n\n${message}` : message, error: message, shortAnswerEnd: undefined, status: "error" }, true);
   }
 }

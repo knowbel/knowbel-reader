@@ -19,6 +19,7 @@ export interface AskTurn {
   wider?: boolean; // answered after "Search wider"
   generalAllowed?: boolean; // answered after "Answer from general knowledge"
   status?: "streaming" | "error";
+  error?: string;
   // User turns: what the reader added to the question ("Add to question").
   attachments?: Attachment[];
   suggestions?: DiveSuggestion[];

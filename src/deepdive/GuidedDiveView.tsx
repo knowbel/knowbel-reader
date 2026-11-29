@@ -13,7 +13,7 @@ import DivePanelPane, { InlineDiveAnswer, type DivePanelPaneProps } from "./Dive
 import InlineDiveMath from "./InlineDiveMath";
 import TreeSummaryPanel from "./TreeSummaryPanel";
 import { splitDiagram } from "./diagram";
-import { DISCOVER_QUESTIONS, guideDiscovery, guidedShortAnswer, questionAnswer, readGuideOrientation, SIMPLIFY_ANSWER, type GuidedQuestionRequest } from "./guided";
+import { DISCOVER_QUESTIONS, guideDiscovery, guidedShortAnswer, isQuestionAnswer, questionAnswer, readGuideOrientation, SIMPLIFY_ANSWER, type GuidedQuestionRequest } from "./guided";
 import { treeAnswerCount } from "./summary";
 import { childrenOf, panelById } from "./tree";
 import type { DiveHighlight, DiveHighlightPlacement, DivePanel, DiveTurnRequest } from "./types";
@@ -312,6 +312,23 @@ function FollowUpQuestions({ questions, questionList, newQuestionId, nested = fa
   </ul>;
 }
 
+function QuestionAnswerStatus({ panel, onSendMessage }: Pick<DivePanelPaneProps, "panel" | "onSendMessage">) {
+  const latest = panel.turns.at(-1);
+  const question = panel.turns.findLast((turn) => turn.role === "user");
+  const content = question?.content ?? (panel.selection || panel.label);
+  const message = latest?.error || (question ? "The answer was interrupted." : "No answer has been generated yet.");
+  return <div className="guided-actions">
+    <span role="status">{message}</span>
+    {content.trim() ? <button type="button" className="guided-action" onClick={() => void onSendMessage(panel.id, content, undefined, {
+      retry: Boolean(question),
+      attachments: question?.attachments ?? [],
+      diagram: question?.diagram,
+      simplify: question?.simplify,
+      reuseSources: question?.simplify,
+    })}>{question ? "Retry" : "Generate answer"}</button> : null}
+  </div>;
+}
+
 function QuestionRow({ question, questionList, initiallyOpen = false, summaryRef }: {
   question: DivePanel;
   questionList: GuidedQuestionListProps;
@@ -352,7 +369,9 @@ function QuestionRow({ question, questionList, initiallyOpen = false, summaryRef
             <InlineDiveAnswer content={shortAnswer} sources={answer ? answer.sources : job?.sources} turnIndex={answer ? turnIndex : question.turns.length}
               highlights={diveHighlights.filter((mark) => mark.panelId === question.id)}
               pageLabel={pageLabel} onJumpToSource={onJump} onOpenDive={(id) => open(id, threadButton.current ?? undefined)} />
-          ) : <p role={job ? "status" : undefined}>{answer ? "The full answer is in the thread." : job ? "Preparing answer…" : "Open the thread to continue this question."}</p>}
+          ) : answer ? <p>The full answer is in the thread.</p>
+            : job ? <p role="status">Preparing answer…</p>
+            : <QuestionAnswerStatus panel={question} onSendMessage={pane.onSendMessage} />}
           {answer ? <div className="guided-inline-follow-up">
             <FollowUpControls pane={pane} turnIndex={turnIndex} followUps={children} editor={editor} composing={composing} selectSource={selectSource}
               onAsked={(id) => { setInlineComposerId(null); setNewChildId(id); }}
@@ -498,9 +517,7 @@ function GuidedThread({ questionList, diagrams, turnRequest, showOriginal, selec
   const answer = panel.turns[index];
   const children = childrenOf(allPanels, panel.id);
   const editor = useFollowUp(pane, index, onCreate);
-  const latest = panel.turns.at(-1);
-  const failed = !job && latest?.role === "assistant" && latest.status;
-  const lastQuestion = panel.turns.findLast((turn) => turn.role === "user");
+  const needsAnswer = !job && !isQuestionAnswer(panel.turns.at(-1));
   const excluded = Boolean(answer?.content.trimStart().startsWith("[not-covered]"));
   const compose = () => {
     onComposeInThread();
@@ -526,16 +543,11 @@ function GuidedThread({ questionList, diagrams, turnRequest, showOriginal, selec
   };
   const footer = (
     <div className="guided-thread-footer">
-      {failed ? <div className="guided-actions">
-        <span role="status">{latest?.error || "The answer was interrupted."}</span>
-        {lastQuestion ? <button type="button" className="guided-action" onClick={() => void onSendMessage(
-          panel.id, lastQuestion.content, undefined, { retry: true, attachments: lastQuestion.attachments ?? [], diagram: lastQuestion.diagram, simplify: lastQuestion.simplify },
-        )}>Retry</button> : null}
-      </div> : null}
+      {needsAnswer ? <QuestionAnswerStatus panel={panel} onSendMessage={onSendMessage} /> : null}
       {answer && !job && !excluded ? (
         <div className="guided-actions guided-answer-actions">
           {simpler >= 0 ? <button type="button" className="guided-action" onClick={() => selectOriginal(panel.id, !showOriginal)}>{showOriginal ? "Show simpler answer" : "Show original"}</button>
-            : !failed ? <button type="button" className="guided-action" onClick={() => {
+            : !needsAnswer ? <button type="button" className="guided-action" onClick={() => {
               selectOriginal(panel.id, false);
               void onSendMessage(panel.id, SIMPLIFY_ANSWER, undefined, { simplify: true, reuseSources: true, attachments: panel.turns[0]?.attachments ?? [] });
             }}>Simplify answer</button> : null}
