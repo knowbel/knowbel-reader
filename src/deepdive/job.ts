@@ -12,7 +12,8 @@ export async function requestDiveReply(
     const text = await request();
     signal.throwIfAborted();
     if (panel.guided) return guidedReply(panel, text);
-    return suggestions ? splitSuggestions(text) : { body: text, suggestions: [] };
+    const reply = splitSuggestions(text);
+    return suggestions ? reply : { body: reply.body, suggestions: [] };
   };
   let reply = await consume();
   // A response containing only a separator or suggested follow-ups is also empty.

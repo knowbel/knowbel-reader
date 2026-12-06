@@ -11,6 +11,7 @@ import { Bold, Italic, List, Code, ImagePlus, Table2, Sigma, Sparkles, Undo2, Re
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import CitationChip, { type ResolvedRef } from "../grounding/CitationChip";
+import MermaidDiagram from "../deepdive/MermaidDiagram";
 import AnswerMarkdown from "../grounding/AnswerMarkdown";
 import { safeDocumentUrl } from "../document/model";
 import { showNotice } from "../components/notices";
@@ -172,7 +173,9 @@ export const RichContent = memo(function RichContent({ node, entryId }: { node: 
     case "orderedList": return <ol start={node.attrs?.start}>{children}</ol>;
     case "listItem": return <li>{children}</li>;
     case "blockquote": return <blockquote>{children}</blockquote>;
-    case "codeBlock": return <pre><code>{children}</code></pre>;
+    case "codeBlock": return node.attrs?.language?.toLowerCase() === "mermaid"
+      ? <MermaidDiagram code={node.content?.map((child) => child.text ?? "").join("") ?? ""} />
+      : <pre><code>{children}</code></pre>;
     case "hardBreak": return <br />;
     case "horizontalRule": return <hr />;
     case "image": return <figure><img loading="lazy" src={node.attrs?.assetId ? bindings?.store.assetUrl(node.attrs.assetId) : safeDocumentUrl(node.attrs?.src ?? "", true) ?? undefined} alt={node.attrs?.alt ?? "Image"} /></figure>;

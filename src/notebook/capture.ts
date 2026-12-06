@@ -1,17 +1,26 @@
-import { showNotice } from "../components/notices";
-import type { DivePanel } from "../deepdive/types";
+import { showNotice } from "../components/notices.ts";
+import { splitDiagram } from "../deepdive/diagram.ts";
+import { splitSuggestions } from "../deepdive/suggestions.ts";
+import type { DivePanel, DiveTurn } from "../deepdive/types";
 import type { NotebookCapture } from "./model";
 import type { NotebookStore } from "./store";
 
 export async function saveNotebookExcerpt(store: NotebookStore, text: string, options: Partial<NotebookCapture> = {}) {
   const docId = store.docId;
-  const { parseRichMarkdown } = await import("./codec");
+  const { parseRichMarkdown } = await import("./codec.ts");
   if (store.docId !== docId) return;
   const body = options.conversationId || options.sources?.length ? parseRichMarkdown(text, options.sources) : undefined;
   const previous = new Set(store.getSnapshot().entries.map((entry) => entry.id));
   const id = store.addExcerpt(text, options, body);
-  showNotice(previous.has(id) ? "Already in notebook." : "Added to notebook.", [{ label: "Show", run: () => store.reveal(id) }, ...(!previous.has(id) ? [{ label: "Undo", run: () => store.trash(id) }] : [])]);
+  showNotice(previous.has(id) ? "Already in notebook." : "Added to notebook.", [{ label: "Show", run: () => store.reveal(id, { edit: !splitDiagram(text).code }) }, ...(!previous.has(id) ? [{ label: "Undo", run: () => store.trash(id) }] : [])]);
   return id;
+}
+
+export function saveDiveAnswer(store: NotebookStore, panel: DivePanel, answer: DiveTurn) {
+  const { body } = splitSuggestions(answer.content);
+  return saveNotebookExcerpt(store, `${panel.selection}\n\n${body}`, {
+    context: panel.selection, sources: answer.sources, conversationId: panel.id, turnId: answer.id,
+  });
 }
 
 export async function saveDiveSummary(store: NotebookStore, root: DivePanel, summary: NonNullable<DivePanel["summary"]>) {
@@ -24,7 +33,7 @@ export async function saveDiveSummary(store: NotebookStore, root: DivePanel, sum
   });
 
   const docId = store.docId;
-  const { parseRichMarkdown } = await import("./codec");
+  const { parseRichMarkdown } = await import("./codec.ts");
   if (store.docId !== docId) return;
   const saved = store.addDiveSummary(captureId, summary.content, parseRichMarkdown(summary.content, summary.sources), {
     kind: "ai", context, conversationId: root.id, sources: summary.sources,

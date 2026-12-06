@@ -45,7 +45,7 @@ export class NotebookStore {
   private jobs = new Map<string, AbortController>();
   private plainCache = new WeakMap<RichNode, string>();
   private storage: LibraryStorage;
-  focusRequest: { id: string; nonce: number } | null = null;
+  focusRequest: { id: string; nonce: number; edit: boolean } | null = null;
   onReveal?: () => void;
   onStickyTextChange?: (captureId: string, text: string) => void;
 
@@ -235,7 +235,7 @@ export class NotebookStore {
     }
     this.jobs.clear();
   }
-  reveal(id: string) { this.focusRequest = { id, nonce: Date.now() }; this.onReveal?.(); this.emit(); }
+  reveal(id: string, { edit = true } = {}) { this.focusRequest = { id, nonce: Date.now(), edit }; this.onReveal?.(); this.emit(); }
   addNote(sectionId: string | null = "document", position?: number, body = emptyBody()): string {
     const at = now(), id = crypto.randomUUID();
     const entry: NotebookEntry = { id, body, captureIds: [], sectionId, position, createdAt: at, updatedAt: at };

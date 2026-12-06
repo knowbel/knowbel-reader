@@ -11,7 +11,7 @@ import { readerNotesBlock } from "./readerNotes.ts";
 import { hideSuggestionBlock, mergeSuggestions, splitSuggestions, suggestedDiveSources } from "./suggestions.ts";
 import { buildTreeSummaryRequest, treeAnswerCount, treeRevision } from "./summary.ts";
 import { labelWithRegistry } from "./sourceRegistry.ts";
-import { abortable } from "./job.ts";
+import { abortable, requestDiveReply } from "./job.ts";
 import { historyTurns, treeOf } from "./tree.ts";
 import type { DivePanel, DiveTurn } from "./types.ts";
 
@@ -70,9 +70,9 @@ const turn = (role: DiveTurn["role"], content: string, sources?: SourceRef[]): D
 
 // ---- Experiments ------------------------------------------------------------------
 
-test("Guided Deep Dive is on by default, and saved settings only set known flags", () => {
+test("Guided Deep Dive and Diagrams are on by default, and saved settings only set known flags", () => {
   const enabled = Object.entries(DEFAULT_EXPERIMENTS).flatMap(([key, value]) => value ? [key] : []);
-  assert.deepEqual(enabled, ["guidedQuestions"]);
+  assert.deepEqual(enabled, ["guidedQuestions", "diagrams"]);
   assert.deepEqual(parseExperiments(null), DEFAULT_EXPERIMENTS);
   assert.deepEqual(parseExperiments("not json"), DEFAULT_EXPERIMENTS);
   const parsed = parseExperiments(JSON.stringify({ suggestions: true, removedFlag: true, localWindow: "yes" }));
@@ -200,6 +200,21 @@ test("hideSuggestionBlock hides the block and a half-arrived tag while streaming
   assert.equal(hideSuggestionBlock("Answer.\n<next>\nask: x"), "Answer.\n");
   assert.equal(hideSuggestionBlock("Answer.\n<ne"), "Answer.\n");
   assert.equal(hideSuggestionBlock("a < b"), "a < b");
+});
+
+test("escaped follow-up tags are extracted without changing fenced diagram labels", async () => {
+  const answer = '```mermaid\nflowchart TD\n  A["<next>"] --> B["</next>"]\n```';
+  const raw = answer + "\n\n" + String.raw`\<next> ask: How does Envoy reuse connections? \</next>`;
+  assert.deepEqual(splitSuggestions(raw), {
+    body: answer, suggestions: [{ kind: "ask", text: "How does Envoy reuse connections?" }],
+  });
+  assert.equal(hideSuggestionBlock(raw).trimEnd(), answer);
+  const streaming = answer.slice(0, answer.indexOf("<next>") + 5);
+  assert.equal(hideSuggestionBlock(streaming), streaming);
+  const reply = await requestDiveReply(panel("root", null, "Source"), async () => raw, {
+    signal: new AbortController().signal, suggestions: false,
+  });
+  assert.deepEqual(reply, { body: answer, suggestions: [] });
 });
 
 test("mergeSuggestions adds up to two topics the selection names, without repeats", () => {

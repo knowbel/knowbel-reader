@@ -1,7 +1,7 @@
 import katex from "katex";
 import { notebookHTML } from "../notebook/htmlExport.ts";
 import type { NotebookAsset, NotebookDocument } from "../notebook/model.ts";
-import { anchorRanges } from "./anchors.ts";
+import { anchorRanges, resolveAnchor } from "./anchors.ts";
 import { safeDocumentUrl, type DocumentAnnotation, type FlowDocument, type FlowNode } from "./model.ts";
 import { mediaUrl } from "./media.ts";
 
@@ -18,8 +18,10 @@ export async function annotatedHTML(model: FlowDocument, annotations: DocumentAn
   const objectMarks = new Map<string, DocumentAnnotation>();
   for (const annotation of annotations) {
     if (annotation.kind !== "highlight") continue;
-    if (annotation.anchor.kind === "object") objectMarks.set(`${annotation.anchor.blockId}/${annotation.anchor.objectId}`, annotation);
-    for (const range of anchorRanges(model, annotation.anchor)) ranges.set(range.blockId, [...ranges.get(range.blockId) ?? [], { ...range, annotation }]);
+    const anchor = resolveAnchor(model, annotation.anchor);
+    if (!anchor) continue;
+    if (anchor.kind === "object") objectMarks.set(`${anchor.blockId}/${anchor.objectId}`, annotation);
+    for (const range of anchorRanges(model, anchor)) ranges.set(range.blockId, [...ranges.get(range.blockId) ?? [], { ...range, annotation }]);
   }
   const markStyle = (mark: DocumentAnnotation) => {
     const color = /^#[\da-f]{3,8}$/i.test(mark.color) ? mark.color : "#ffe08a";

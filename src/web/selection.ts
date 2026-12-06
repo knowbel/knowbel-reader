@@ -1,5 +1,5 @@
 import type { FlowAnchor, FlowDocument, TextPoint } from "../document/model.ts";
-import { textAnchor } from "../document/anchors.ts";
+import { blockIndices, textAnchor } from "../document/anchors.ts";
 import type { PageSelection } from "./browser.ts";
 // Whitespace and invisible formatting characters are ignored on both sides:
 // a live page's block boundaries (often no whitespace at all in minified
@@ -42,7 +42,18 @@ export function pageSelectionAnchor(document: FlowDocument, selection: Pick<Page
 }
 // The quotation and context a live page needs to find a saved passage.
 export function pageQuote(document: FlowDocument, anchor: FlowAnchor) {
-  if (anchor.kind === "text") return { text: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix };
+  if (anchor.kind === "text") {
+    const indices = blockIndices(document);
+    const start = indices.get(anchor.start.blockId);
+    const end = indices.get(anchor.end.blockId);
+    // Whole headings and paragraphs have no context inside their own block.
+    // Use neighboring blocks to distinguish repeated text on the original page.
+    const prefix = start === undefined || anchor.start.offset >= 48 ? anchor.prefix
+      : ((document.blocks[start - 1]?.text ?? "").slice(-48) + "\n" + anchor.prefix).slice(-48);
+    const suffix = end === undefined || anchor.suffix.length >= 48 ? anchor.suffix
+      : (anchor.suffix + "\n" + (document.blocks[end + 1]?.text ?? "").slice(0, 48)).slice(0, 48);
+    return { text: anchor.quote, prefix, suffix };
+  }
   const block = document.blocks.find((block) => block.id === anchor.blockId);
   const object = document.objects.find((object) => object.id === anchor.objectId && object.blockId === anchor.blockId);
   return block && object ? { text: block.text.slice(object.start, object.end), prefix: block.text.slice(Math.max(0, object.start - 48), object.start), suffix: block.text.slice(object.end, object.end + 48) } : null;

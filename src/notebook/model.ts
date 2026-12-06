@@ -2,6 +2,7 @@ import type { CommentedHighlight } from "../types.ts";
 import type { DocumentAnnotation } from "../document/model.ts";
 import type { DiveHighlight, DivePanel, GeneralNote, Pin } from "../deepdive/types.ts";
 import type { SourceRef } from "../grounding/types.ts";
+import type { PageQuote } from "../web/browser.ts";
 
 // This schema belongs to Knowbel. Editor-specific nodes are confined to body;
 // source identities, annotation geometry, assets, and provenance survive export.
@@ -39,6 +40,7 @@ export interface NotebookCapture {
   visible: boolean;
   pdf?: CommentedHighlight;
   native?: DocumentAnnotation;
+  pageQuote?: PageQuote;
   dive?: DiveHighlight;
 }
 export interface NotebookAsset { id: string; data: string; mediaType: string }

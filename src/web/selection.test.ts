@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { htmlAdapter } from "../html/adapter.ts";
 import type { FlowDocument } from "../document/model.ts";
-import { pageSelectionAnchor, samePage } from "./selection.ts";
+import { pageQuote, pageSelectionAnchor, samePage } from "./selection.ts";
 const parse = (source: string) => htmlAdapter.parse({id:"page",bytes:new TextEncoder().encode(source),fileName:"page.html"}) as FlowDocument;
 test("live selections map formatting and whitespace back to exact saved offsets", () => {
   const document = parse('<p>First <b>formatted</b> passage.</p><p>Second paragraph.</p>');
@@ -17,6 +17,16 @@ test("repeated live quotations require a unique context match", () => {
   const anchor = pageSelectionAnchor(document,{text:'Same phrase.',prefix:'Two later context. ',suffix:' Second ending.'});
   assert.equal(anchor?.start.blockId,document.blocks[1].id);
   assert.equal(pageSelectionAnchor(document,{text:'New content not saved.',prefix:'',suffix:''}),null);
+});
+test("a whole repeated heading can be found again on the original HTML page", () => {
+  const document = parse('<p>Before the request.</p><h2>Connections</h2><p>Clients connect.</p><h2>Connections</h2><p>Envoy pools them.</p>');
+  const anchor = pageSelectionAnchor(document, { text: "Connections", prefix: "Clients connect.", suffix: "Envoy pools them." });
+  assert.ok(anchor);
+  const quote = pageQuote(document, anchor);
+  assert.equal(quote?.text, "Connections");
+  assert.match(quote?.prefix ?? "", /Clients connect\.$/m);
+  assert.match(quote?.suffix ?? "", /Envoy pools them\./);
+  assert.deepEqual(pageSelectionAnchor(document, quote!), anchor);
 });
 test("minified block boundaries and invisible characters still match", () => {
   const document = parse('<p>Scaling storage to one billion users.</p><p>Postgres sharding came later.</p>');

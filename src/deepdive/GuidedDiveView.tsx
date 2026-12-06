@@ -5,7 +5,7 @@ import AnswerMarkdown from "../grounding/AnswerMarkdown";
 import AttachmentChips from "../grounding/AttachmentChips";
 import QuestionComposer from "../grounding/QuestionComposer";
 import { addAttachment, makeAttachment } from "../grounding/attachments";
-import { saveNotebookExcerpt } from "../notebook/capture";
+import { saveDiveAnswer } from "../notebook/capture";
 import { useNotebook } from "../notebook/context";
 import { useReaderDraft } from "../notebook/drafts";
 import type { DeepDiveViewProps } from "./DeepDiveView";
@@ -558,8 +558,7 @@ function GuidedThread({ questionList, diagrams, turnRequest, showOriginal, selec
                 const id = editor.follow("Show this as a diagram.", { diagram: true, attachments: [] });
                 if (id) open(id);
               }}>Show a diagram</button> : null}
-              {notebook ? <button type="button" onClick={() => void saveNotebookExcerpt(notebook.store, panel.selection + "\n\n" + answer.content,
-                { context: panel.selection, sources: answer.sources, conversationId: panel.id, turnId: answer.id })}>Save to Notebook</button> : null}
+              {notebook ? <button type="button" onClick={() => void saveDiveAnswer(notebook.store, panel, answer)}>Save to Notebook</button> : null}
             </div>
           </details> : null}
         </div>

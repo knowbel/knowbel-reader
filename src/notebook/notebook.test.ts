@@ -4,6 +4,9 @@ import { createMemoryStorage } from '../storage/memory.ts';
 import { NotebookStore } from './store.ts';
 import { captureEntryId, findRichNode, mergeNotebooks, migrateNotebook, richMarkdown, richText, textBody } from './model.ts';
 import type { CommentedHighlight } from '../types.ts';
+import { currentNotices, dismissNotice } from '../components/notices.ts';
+import { createRootPanel } from '../deepdive/tree.ts';
+import { saveDiveAnswer } from './capture.ts';
 const DOC = 'a'.repeat(64);
 const highlight = (id = 'h1'): CommentedHighlight => ({ id, type: 'text', content: {text:'A selected passage'}, comment:'My thought', createdAt:'2026-11-05T00:00:00Z', position:{boundingRect:{x1:1,y1:2,x2:3,y2:4,width:100,height:100,pageNumber:2},rects:[]} });
 
@@ -193,6 +196,38 @@ test('combining AI and personal writing keeps block provenance and stable source
   assert.equal(contribution?.attrs?.origin.turnId, 'turn');
   assert.deepEqual(contribution?.attrs?.origin.sources, [source]);
   assert.ok(richMarkdown(body).includes('AI-assisted')); await store.flush();
+});
+
+test('saving a dive keeps the Mermaid source and citations but drops follow-up markup', async (t) => {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { setTimeout() {} } });
+  t.after(() => {
+    for (const notice of currentNotices()) dismissNotice(notice.id);
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  const storage = createMemoryStorage(), store = new NotebookStore(storage);
+  await store.load(DOC, {});
+  const panel = createRootPanel({ anchorHighlightId: 'h1', selection: 'Explain the request flow', contextText: '' });
+  const source = { label: 'S1', pageNumber: 2, start: 0, end: 17, text: 'Envoy pools them.' };
+  const diagram = 'flowchart TD\n  A["Envoy"] --> B["Database [S1]"]';
+  const content = 'Envoy pools them. [S1]\n\n```mermaid\n' + diagram + '\n```\n\n' + String.raw`\<next> ask: How does Envoy reduce connections? \</next>`;
+  const id = await saveDiveAnswer(store, panel, { role: 'assistant', id: 'answer', content, sources: [source], at: '' });
+  assert.ok(id);
+  currentNotices().at(-1)?.actions?.find(({ label }) => label === 'Show')?.run();
+  assert.equal(store.focusRequest?.edit, false);
+  await store.flush();
+  const reopened = new NotebookStore(storage);
+  await reopened.load(DOC, { notebook: await storage.getData(DOC, 'notebook') });
+  const entry = reopened.getEntry(id)!;
+  const generated = entry.body.content?.find(({ type }) => type === 'contribution')?.content ?? [];
+  const graph = generated.find(({ type }) => type === 'codeBlock');
+  assert.equal(graph?.attrs?.language, 'mermaid');
+  assert.equal(graph?.content?.length, 1);
+  assert.equal(graph?.content?.[0].type, 'text');
+  assert.equal(graph?.content?.[0].text, diagram);
+  assert.ok(generated.some(({ content }) => content?.some(({ type }) => type === 'sourceCitation')));
+  assert.ok(richMarkdown(entry.body).includes('```mermaid\n' + diagram + '\n```'));
+  assert.doesNotMatch(richText(entry.body), /<next>|How does Envoy reduce connections/);
+  assert.doesNotMatch(reopened.getCapture(entry.captureIds[0])!.text, /<next>|How does Envoy reduce connections/);
 });
 
 test('a dive summary is saved once within the current owner of its passage and survives reopening', async () => {

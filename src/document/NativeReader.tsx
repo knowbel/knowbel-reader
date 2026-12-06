@@ -51,7 +51,7 @@ import { DISCOVER_QUESTIONS } from "../deepdive/guided";
 import type { SourceAttachmentTarget } from "../deepdive/DeepDiveView";
 import type { DiveTurnRequest } from "../deepdive/types";
 import { pageQuote, pageSelectionAnchor, samePage } from "../web/selection";
-import type { PageInteraction, PageMark } from "../web/browser";
+import type { PageInteraction, PageMark, PageQuote } from "../web/browser";
 const NotebookDock = lazy(() => import("../notebook/NotebookDock"));
 const EmbeddedPage = lazy(() => import("../web/EmbeddedPage"));
 const NativeDiveView = lazy(() => import("./NativeDiveView"));
@@ -465,13 +465,15 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
       target?.onAttached?.();
     })().catch((error) => { if (!controller.current.signal.aborted) showNotice(error instanceof Error ? error.message : "Couldn't attach this selection."); }));
   };
-  const dive = useEvent((anchor: FlowAnchor) => {
+  const dive = useEvent((anchor: FlowAnchor, pageSelection?: PageQuote) => {
     closeTip();
     window.getSelection()?.removeAllRanges();
     const findExisting = () => askStore.getSnapshot().find((thread) => thread.mode === "dive" && !thread.parentThreadId && thread.anchor && sameAnchor(thread.anchor, anchor));
     const open = (id: string) => {
-      saveAnnotation(anchor, "highlight", "", pen.color, "highlight");
-      notebook.enrichCaptures((capture) => capture.native && capture.conversationId !== id && sameAnchor(capture.native.anchor, anchor) ? { ...capture, conversationId: id } : capture);
+      const annotation = saveAnnotation(anchor, "highlight", "", pen.color, "highlight");
+      notebook.enrichCaptures((capture) => capture.id === `native:${annotation.id}` && (capture.conversationId !== id || pageSelection)
+        ? { ...capture, conversationId: id, ...(pageSelection ? { pageQuote: pageSelection } : {}) }
+        : capture);
       openSavedDive(id);
     };
     const existing = findExisting();
@@ -563,9 +565,9 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
     if (pageOpened && pageRevision) void import("../web/browser").then(({ browserAction }) => browserAction(pageOwner, "zoom", String(scale / 100))).catch(() => {});
   }, [pageOpened, pageRevision, pageOwner, scale]);
   const pageMarks = useMemo(() => annotations.flatMap((mark): PageMark[] => {
-    const quote = pageQuote(model, mark.anchor);
+    const quote = notebook.getCapture(`native:${mark.id}`)?.pageQuote ?? pageQuote(model, mark.anchor);
     return quote?.text.trim() ? [{ ...quote, id: mark.id, color: mark.color, style: mark.style, kind: mark.kind, paper: mark.paper, diveId: linkedDiveId(mark.id) }] : [];
-  }), [annotations, model, linkedDiveId]);
+  }), [annotations, model, notebook, linkedDiveId]);
   // Paint saved marks on the live page and pass it the active tool and pen.
   // A jump (Notebook, search, citation) scrolls the page once per request;
   // a passage the live page no longer has opens in Study text instead.
@@ -575,7 +577,8 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
     const target = navigate && navigate.sequence !== pageFocused.current ? navigate : null;
     const timer = setTimeout(() => {
       const onDocument = pageOnDocument.current;
-      const focus = target && onDocument ? pageQuote(model, target.anchor) : null;
+      const match = target && annotations.find((mark) => sameAnchor(mark.anchor, target.anchor));
+      const focus = target && onDocument ? (match && pageMarks.find((mark) => mark.id === match.id)) ?? pageQuote(model, target.anchor) : null;
       void import("../web/browser").then(({ decoratePage }) => decoratePage(pageOwner, onDocument ? pageMarks : [], focus, { tool, color: pen.color, style: pen.style, activeDiveId: diveFocusId })).then((result) => {
         if (cancelled || !target) return;
         pageFocused.current = target.sequence;
@@ -586,7 +589,7 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
       }).catch(() => {});
     }, target ? 0 : 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [pageMode, pageRevision, pageOwner, pageMarks, navigate, model, tool, pen, diveFocusId]);
+  }, [pageMode, pageRevision, pageOwner, pageMarks, annotations, navigate, model, tool, pen, diveFocusId]);
   // Actions from the live page's selection toolbar, tools and shortcuts. Its
   // selections become the same semantic anchors Study text uses, so notes,
   // questions and dives are shared by both views.
@@ -623,7 +626,11 @@ function NativeWorkspace({ session, onHome, onOpenDocument }: { session: Session
       }
       case "note": placeSticker(anchor); focusReader(); return;
       case "ask": addToQuestion(anchor); focusReader(); return;
-      case "dive": dive(anchor); focusReader(); return;
+      case "dive": {
+        const { text, prefix, suffix } = event;
+        dive(anchor, text.trim() ? { text, prefix, suffix } : undefined);
+        focusReader(); return;
+      }
       case "glossary": {
         const id = addGlossaryTerm(glossary, anchorText(model, anchor), engine.unitForAnchor(anchor), glossaryContext());
         if (id) { setPanel("glossary"); setGlossaryFocus({ entryId: id, nonce: Date.now() }); focusReader(); }

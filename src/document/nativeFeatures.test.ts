@@ -112,6 +112,11 @@ test("annotated export includes native math, object marks, embedded SVG, and edi
   assert.match(html, /outline:3px solid #ff0000/);
   assert.match(html, /Saved &lt;script&gt; text/);
   assert.ok(!html.includes("position:fixed") && !html.includes("<script>"));
+  const selected = engine.search("Mark this")[0].anchor;
+  assert.ok(selected.kind === "text");
+  const saved = { ...selected, start: { ...selected.start, blockId: "old" }, end: { ...selected.end, blockId: "old" } };
+  const restored = await annotatedHTML(document, [annotation("dive", saved, "#ffe08a")], notebook, []);
+  assert.match(restored, /<mark[^>]*>Mark this<\/mark>/);
   const bare = parse('<img src="data:image/png;base64,AAAA" alt="">'), bareObject = bare.objects[0];
   const bareHTML = await annotatedHTML(bare, [annotation("empty-alt", { kind: "object", blockId: bareObject.blockId, objectId: bareObject.id }, "#ff0000")], notebook, []);
   assert.match(bareHTML, /outline:3px solid #ff0000/, "objects with empty canonical text still export their marks");

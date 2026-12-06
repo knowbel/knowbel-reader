@@ -13,7 +13,7 @@ export interface DivePromptOptions {
   generalAllowed?: boolean;
   earlierQuestions?: string[];
   suggestions?: boolean; // ask for suggested next steps (suggestions.ts parses them)
-  diagrams?: boolean; // suggestions may include a diagram
+  diagrams?: boolean; // use Mermaid when the reader asks for a diagram, and allow diagram suggestions
   diagram?: boolean; // this request asks for a diagram
   // rootAnchor, nested dives: the passage the tree started from, and the
   // first answer about it.
@@ -62,13 +62,16 @@ dive: a concept, term, symbol, equation or result your answer relies on, as a sh
     : ""
 }`;
 
-const DIAGRAM_SYNTAX = `- "flowchart TD" or "flowchart LR"; at most 12 nodes.
+const DIAGRAM_FORMAT = `Write the diagram in a standalone \`\`\`mermaid code block and close the fence on its own line. Never substitute a plain-text or ASCII diagram.
+- Start with "flowchart TD" or "flowchart LR"; at most 12 nodes.
 - Write every node as id["label"]: a short plain-words label, no LaTeX, no $, no double quotes inside it.
 - Label an edge with the relation where it helps: A -->|implies| B.
-- Only steps and concepts from this dive and its sources.`;
+- Use only steps and concepts from this dive and its sources. Put equations and citations in the surrounding prose.`;
 
-export const DIAGRAM_RULES = `This time, answer with a diagram: a Mermaid flowchart in a \`\`\`mermaid code block, then one or two sentences on how to read it, with citations.
-${DIAGRAM_SYNTAX}`;
+export const DIAGRAM_RULES = `This time, answer with a diagram, then one or two sentences on how to read it, with citations.
+${DIAGRAM_FORMAT}`;
+
+const GUIDED_DIAGRAM_PLACEMENT = `Put the diagram after ${EXPLANATION_SEPARATOR}.`;
 
 const GUIDED_ANSWER_FORMAT = `
 - Start with a standalone short answer, usually one to three plain-language sentences. Give the actual result or connection first. Include any qualification, equation, or citation the reader needs to understand and trust it. If the short answer introduces an equation or list, complete it here.
@@ -179,6 +182,9 @@ Use up to three distinct ask lines, strongest first, each under 90 visible chara
     ? `\n\n${GUIDED_FOLLOW_UPS}`
     : options.suggestions ? `\n\n${SUGGESTION_RULES(Boolean(options.diagrams))}` : "";
   const guidedStyle = panel.guided === "question" ? GUIDED_ANSWER_FORMAT : "";
+  const diagramStyle = options.diagrams
+    ? `\n\nWhen the reader asks for a diagram or flowchart, include one in the answer. ${guidedStyle ? `${GUIDED_DIAGRAM_PLACEMENT} ` : ""}${DIAGRAM_FORMAT}`
+    : "";
 
   const perQuestion = [
     options.orientationFirst ? (options.opening ? "This is the opening answer for this dive." : "This is a follow-up; answer the reader's current question.") : "",
@@ -187,7 +193,7 @@ Use up to three distinct ask lines, strongest first, each under 90 visible chara
     options.earlierQuestions?.length ? `Earlier questions in this dive (reader context, not evidence):\n${options.earlierQuestions.map((question) => `- ${question}`).join("\n")}` : "",
     added.length ? `More sources for this question:\n${renderSources(added, grounding.pageLabel)}` : "",
     options.diagram ? `${guidedStyle
-      ? `Give the diagram as a Mermaid flowchart in a fenced mermaid code block after ${EXPLANATION_SEPARATOR}. Briefly explain how to read it if needed.\n${DIAGRAM_SYNTAX}`
+      ? `This time, include a diagram. ${GUIDED_DIAGRAM_PLACEMENT} Briefly explain how to read it if needed.\n${DIAGRAM_FORMAT}`
       : DIAGRAM_RULES}${suggestions ? "\n- No <next> block this time." : ""}` : "",
     grounding.attachmentNote ?? "",
   ].filter(Boolean);
@@ -202,7 +208,7 @@ ${renderSources(base, grounding.pageLabel)}${notes}
 
 ${rules}${tieBack}${guidedStyle}
 
-${options.orientationFirst ? DIVE_MATH_RULES : MATH_RULES}${suggestions}${tail}`,
+${options.orientationFirst ? DIVE_MATH_RULES : MATH_RULES}${diagramStyle}${suggestions}${tail}`,
       suffix: "",
     };
   }
@@ -214,7 +220,7 @@ ${renderSources(base, grounding.pageLabel)}${notes}
 
 ${rules}${tieBack}${guidedStyle}
 
-${options.orientationFirst ? DIVE_MATH_RULES : MATH_RULES}${suggestions}`,
+${options.orientationFirst ? DIVE_MATH_RULES : MATH_RULES}${diagramStyle}${suggestions}`,
     suffix: perQuestion.join("\n\n"),
   };
 }

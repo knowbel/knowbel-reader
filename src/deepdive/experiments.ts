@@ -44,7 +44,7 @@ export const DEFAULT_EXPERIMENTS: DiveExperiments = {
   orientationFirst: false,
   keepOpeningAnswer: false,
   suggestions: false,
-  diagrams: false,
+  diagrams: true,
   rootAnchor: false,
   diveMap: false,
   treeSummary: false,

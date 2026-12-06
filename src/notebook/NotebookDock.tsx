@@ -7,6 +7,9 @@ import RichEditor, { RichContent } from "./RichEditor";
 import { entryMarkdown, notebookMarkdown, exportNotebook, readNotebookBundle } from "./export";
 import { showNotice } from "../components/notices";
 import AnswerMarkdown from "../grounding/AnswerMarkdown";
+import { splitDiagram } from "../deepdive/diagram";
+import { splitSuggestions } from "../deepdive/suggestions";
+import { parseRichMarkdown } from "./codec";
 import { notebookView, rememberNotebookView } from "./view";
 import "./notebook.css";
 
@@ -23,11 +26,19 @@ const SourceExcerpt = memo(function SourceExcerpt({ capture, previewOnly = false
   const bindings = useNotebook()!;
   const [expanded, setExpanded] = useState(false);
   const label = capture.locationLabel ?? (capture.position ? `p. ${bindings.pageLabel(capture.position)}` : capture.conversationId ? "From an AI explanation" : "Source not recorded");
+  const showText = !!capture.text && (!previewOnly || expanded);
+  const rich = useMemo(() => {
+    if (!showText) return;
+    if (capture.snapshotRich) return capture.snapshotRich;
+    if (capture.kind === "excerpt" && capture.conversationId && splitDiagram(capture.text).code) {
+      return parseRichMarkdown(splitSuggestions(capture.text).body, capture.sources);
+    }
+  }, [capture, showText]);
   return <div className="nb-source" style={{ "--nb-source-color": capture.pdf?.highlightColor ?? capture.native?.color ?? capture.dive?.highlightColor ?? "var(--border-strong)" } as CSSProperties} onMouseEnter={() => bindings.onHoverCapture?.(capture)} onMouseLeave={() => bindings.onHoverCapture?.(null)}>
     <div className="nb-source-meta"><span>{captureKind(capture)}</span><button type="button" className="nb-source-link" onClick={() => bindings.onOpenCapture(capture)} title="Show source">{label}</button>
       {capture.conversationId && bindings.onOpenConversation ? <button type="button" onClick={() => { if (!bindings.onOpenConversation!(capture.conversationId!, capture.turnId)) showNotice("The conversation is no longer available. Your saved excerpt is kept here."); }}>Conversation</button> : null}</div>
     {capture.imageId ? <img loading="lazy" src={bindings.store.assetUrl(capture.imageId)} alt="Saved source region" /> : null}
-    {capture.text && (!previewOnly || expanded) ? <blockquote className={expanded ? "is-expanded" : ""}>{capture.snapshotRich ? <RichContent node={capture.snapshotRich} entryId={`source:${capture.id}`} /> : capture.text.includes('$') || capture.kind === "dive" ? <AnswerMarkdown content={capture.text} sources={capture.sources ?? []} pageLabel={bindings.pageLabel} onJump={bindings.onJumpToSource} /> : capture.text}</blockquote> : null}
+    {showText ? <blockquote className={expanded ? "is-expanded" : ""}>{rich ? <RichContent node={rich} entryId={`source:${capture.id}`} /> : capture.text.includes('$') || capture.kind === "dive" ? <AnswerMarkdown content={capture.text} sources={capture.sources ?? []} pageLabel={bindings.pageLabel} onJump={bindings.onJumpToSource} /> : capture.text}</blockquote> : null}
     {capture.text && (capture.text.length > 240 || previewOnly || capture.snapshotRich) ? <button type="button" className="nb-quiet" onClick={() => setExpanded((value) => !value)}>{expanded ? "Show less" : previewOnly ? "Preview original" : "Show more"}</button> : null}
     {capture.context && !capture.conversationId ? <span className="nb-source-context">{capture.context}</span> : null}
   </div>;
@@ -163,7 +174,7 @@ export default function NotebookDock({ open, onClose, title, currentPosition, se
   useEffect(() => { try { localStorage.setItem('knowbel-notebook-width', String(width)); } catch { /* optional view preference */ } }, [width]);
   useEffect(() => {
     if (!request) return;
-    setTrash(false); setFilter('all'); setQuery(''); setColor(''); setNewMaterial(null); setActiveId(request.id);
+    setTrash(false); setFilter('all'); setQuery(''); setColor(''); setNewMaterial(null); setActiveId(request.edit ? request.id : null);
     const frame = requestAnimationFrame(() => listRef.current?.querySelector(`[data-entry-id="${CSS.escape(request.id)}"]`)?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [request]);

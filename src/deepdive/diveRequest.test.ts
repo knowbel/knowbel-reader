@@ -21,13 +21,14 @@ after(() => rm(directory, { recursive: true, force: true }));
 const outfile = join(directory, "request.mjs");
 await build({
   stdin: { contents: `
-    export { prepareDiveSources } from "./src/deepdive/diveRequest.ts";
+    export { divePromptOptions, prepareDiveSources } from "./src/deepdive/diveRequest.ts";
     export { buildDivePrompt } from "./src/deepdive/prompts.ts";
+    export { EXPLANATION_SEPARATOR } from "./src/deepdive/guided.ts";
     export { DEFAULT_EXPERIMENTS, PRODUCTION_EXPERIMENTS } from "./src/deepdive/experiments.ts";
   `, resolveDir: root },
   outfile, bundle: true, packages: "external", platform: "node", format: "esm", logLevel: "silent",
 });
-const { prepareDiveSources, buildDivePrompt, DEFAULT_EXPERIMENTS, PRODUCTION_EXPERIMENTS } = await import(pathToFileURL(outfile).href);
+const { divePromptOptions, prepareDiveSources, buildDivePrompt, EXPLANATION_SEPARATOR, DEFAULT_EXPERIMENTS, PRODUCTION_EXPERIMENTS } = await import(pathToFileURL(outfile).href);
 
 const paper = [
   "The opening introduces bounded sequences and gives the assumptions of the theorem.",
@@ -58,6 +59,23 @@ function setup(texts = paper) {
 const opening = { reuse: false, attachments: [] };
 const promptFor = (panel: DivePanel, prepared: Awaited<ReturnType<typeof prepareDiveSources>>) =>
   buildDivePrompt("paper.pdf", panel, null, { sources: prepared.sources, pageLabel: String }, { splitAt: prepared.splitAt });
+
+test("enabling Diagrams gives typed diagram requests Mermaid formatting in classic and guided dives", () => {
+  const { panel, context } = setup();
+  const question = "Explain this section using a diagram";
+  const grounding = { sources: [], pageLabel: String };
+  for (const guided of [undefined, "question"] as const) {
+    const dive: DivePanel = { ...panel, guided, selection: guided ? question : panel.selection,
+      turns: [{ role: "user", content: question, at: "" }] };
+    const options = divePromptOptions(context, dive, grounding.sources, { splitAt: 0 });
+    assert.equal(options.diagram, undefined);
+    const { system } = buildDivePrompt("paper.pdf", dive, null, grounding, options);
+    assert.match(system, /When the reader asks for a diagram or flowchart/);
+    assert.match(system, /standalone ```mermaid code block/);
+    assert.match(system, /Never substitute a plain-text or ASCII diagram/);
+    assert.equal(system.includes(`Put the diagram after ${EXPLANATION_SEPARATOR}`), guided === "question");
+  }
+});
 
 test("a small PDF dive includes every page, including unrelated passages and references, with exact citation offsets", async () => {
   const { index, chunks, panel, context } = setup();

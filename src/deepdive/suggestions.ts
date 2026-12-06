@@ -1,4 +1,5 @@
 import { citedSources } from "../grounding/citations.ts";
+import { codeFenceRanges } from "../markdown/codeFences.ts";
 import type { SourceRef } from "../grounding/types.ts";
 import type { DiveTurn } from "./types.ts";
 
@@ -22,16 +23,25 @@ const MAX_FROM_CONTEXT = 2;
 const LINE = /^\s*[-*•]?\s*(ask|dive|diagram)\s*:\s*(.+?)\s*$/i;
 const CITATION = /\s*\[\s*(?:inferred\s*:?\s*)?(S\d+)(?:\s*,\s*S\d+)*\s*\]\s*$/i;
 const INLINE_MATH = /\$([^$\n]+)\$/g;
+const OPEN_NEXT = /\\?<next\\?>/gi;
+const CLOSE_NEXT = /\\?<\/next\\?>/i;
+
+function suggestionStart(text: string, pattern: RegExp) {
+  const tags = [...text.matchAll(pattern)];
+  if (!tags.length) return;
+  const fences = codeFenceRanges(text);
+  return tags.find((tag) => !fences.some(({ start, end }) => tag.index >= start && tag.index < end));
+}
 
 // The answer without its <next> block, and the suggestions in it. A block
 // without its closing tag (cut off at the token limit) still counts.
 export function splitSuggestions(text: string): { body: string; suggestions: DiveSuggestion[] } {
-  const open = text.search(/<next>/i);
-  if (open === -1) return { body: text, suggestions: [] };
-  const rest = text.slice(open + "<next>".length);
-  const close = rest.search(/<\/next>/i);
-  const block = close === -1 ? rest : rest.slice(0, close);
-  const after = close === -1 ? "" : rest.slice(close + "</next>".length);
+  const open = suggestionStart(text, OPEN_NEXT);
+  if (!open) return { body: text, suggestions: [] };
+  const rest = text.slice(open.index + open[0].length);
+  const close = CLOSE_NEXT.exec(rest);
+  const block = close ? rest.slice(0, close.index) : rest;
+  const after = close ? rest.slice(close.index + close[0].length) : "";
   const suggestions: DiveSuggestion[] = [];
   for (const line of block.split("\n")) {
     const match = LINE.exec(line);
@@ -47,16 +57,16 @@ export function splitSuggestions(text: string): { body: string; suggestions: Div
       ...(cited ? { sourceLabel: cited[1].toUpperCase() } : {}),
     });
   }
-  return { body: `${text.slice(0, open)}${after}`.trimEnd(), suggestions: suggestions.slice(0, MAX_SUGGESTIONS) };
+  return { body: `${text.slice(0, open.index)}${after}`.trimEnd(), suggestions: suggestions.slice(0, MAX_SUGGESTIONS) };
 }
 
 // An answer's <next> block isn't shown; while the answer streams in,
 // neither is the start of its tag.
 export function hideSuggestionBlock(text: string, streaming = true): string {
-  const open = text.search(/<next>/i);
-  if (open !== -1) return text.slice(0, open);
+  const open = suggestionStart(text, OPEN_NEXT);
+  if (open) return text.slice(0, open.index);
   if (!streaming) return text;
-  const partial = /<(?:n(?:e(?:x(?:t)?)?)?)?$/i.exec(text);
+  const partial = suggestionStart(text, /\\?<(?:n(?:e(?:x(?:t\\?)?)?)?)?$/gi);
   return partial ? text.slice(0, partial.index) : text;
 }
 
